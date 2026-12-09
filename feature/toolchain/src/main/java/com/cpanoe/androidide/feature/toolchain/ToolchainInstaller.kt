@@ -117,6 +117,9 @@ class ToolchainInstaller(
                 onProgress(Progress("解压中… 已解压 $count 个条目", 0.85f))
             }
         }
+        // 归档里通常不含 tmp/home；编译器与语言服务器都要写临时文件，
+        // 这里补建，避免出现「unable to make temporary file」这类难查的错误。
+        paths.ensureDirectories()
     }
 
     /** filesDir/toolchain-import/ 里现成的 tar.gz。 */

@@ -26,7 +26,8 @@ class ToolchainPaths(val prefix: File) {
      * 所以这里按几种常见位置探测（谁先有 `bin/javac` 就用谁），都不存在才回退到约定位置，
      * 让「工具链未就绪」的提示里显示一个合理的路径。
      */
-    val javaHomeDir: File = resolveJavaHome(prefix)
+    val javaHomeDir: File
+        get() = resolveJavaHome(prefix)
 
     fun ensureDirectories() {
         listOf(prefix, binDir, libDir, includeDir, shareDir, tmpDir, homeDir).forEach {

@@ -64,6 +64,10 @@ class RunController(
     fun run(project: Project) {
         if (_state.value.running) return
 
+        // 工具链目录可能因为重装/清理而缺 tmp，编译器会在创建临时文件时失败，
+        // 这里每次运行前兜底创建一次（成本极低）。
+        toolchainPaths.ensureDirectories()
+
         val status = status()
         val plan = RunPlan.build(project, repository.projectDir(project.id), toolchainPaths, status)
         if (plan.error != null) {

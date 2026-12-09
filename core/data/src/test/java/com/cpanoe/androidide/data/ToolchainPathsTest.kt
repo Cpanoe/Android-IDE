@@ -3,6 +3,7 @@ package com.cpanoe.androidide.data
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -114,5 +115,20 @@ class ToolchainPathsTest {
         File(termux, "bin/javac").writeText("")
 
         assertEquals(ours, ToolchainPaths(prefix).javaHomeDir)
+    }
+
+    @Test
+    fun `java home 目录后装也能识别（不能被构造时缓存）`() {
+        val prefix = temp.newFolder("prefix-late-jdk")
+        val paths = ToolchainPaths(prefix)
+        val fallback = paths.javaHomeDir
+
+        val late = java.io.File(prefix, "lib/jvm/java-21-openjdk")
+        java.io.File(late, "bin").mkdirs()
+        java.io.File(late, "bin/javac").writeText("#!/bin/sh\n")
+
+        val detected = ToolchainPaths(prefix).javaHomeDir
+        assertEquals("应该探测到后装的 JDK", late.canonicalPath, detected.canonicalPath)
+        assertNotEquals("在 JDK 不存在时应该回退到约定位置", fallback.canonicalPath, detected.canonicalPath)
     }
 }

@@ -81,3 +81,29 @@ tar -tzf app\build\outputs\apk\debug\app-debug.apk | Select-String 'assets/toolc
 | `prefix-llvm.tar.gz` | ~1.2 GB | 419.92 MB |
 
 三个都打进 APK 时，APK 约 **730 MB**，解压后约 **2 GB**（设备建议留 3 GB 以上）。也可以只带 python + llvm（约 460 MB），Java 单独按需下载。
+## 实测：733.6 MB 单 APK（三件套全内置）
+
+2026-12-10 00:10 在 MuMu（Android 12）上完整走了一遍：
+
+```powershell
+# 1) 三个归档放进一个目录
+.tmp\toolchains-all\{prefix-python.tar.gz, prefix-java.tar.gz, prefix-llvm.tar.gz}
+# 2) 构建（44 秒）
+.\gradlew.bat :app:assembleDebug "-PbundledToolchain=.tmp\toolchains-all"
+# 3) APK 内容核对
+```
+
+结果：
+
+| 项 | 数值 |
+| --- | --- |
+| APK 体积 | **733.6 MB** |
+| APK 内条目 | `assets/toolchain/prefix-python.targz` 36.5 MB、`prefix-java.targz` 272.5 MB、`prefix-llvm.targz` 419.9 MB（AAPT2 没有解压，说明 `.targz` 改名规避生效） |
+| `adb install` 耗时 | **27.5 秒** |
+| 清空工具链后从 APK 安装 | Python ≈50 s、OpenJDK ≈150 s、LLVM ≈240 s，日志显示「使用 APK 内置工具链 toolchain/prefix-xxx.targz」，全程**不联网** |
+| 装完后跑 C 项目 | `clang` 来自 APK 内置归档，编译+运行 `退出码 0，用时 791 ms` |
+
+顺手抓到两个只有「清空工具链重装」才会暴露的 bug，已修：
+
+1. `ToolchainPaths.javaHomeDir` 原来是 `val`（构造时算一次）→ 后装的 JDK 永远识别不到。改成 `get()` 每次探测。
+2. 归档里不含 `usr/tmp`，重装后 clang 报 `unable to make temporary file: No such file or directory`。现在安装完成后、以及每次运行/LSP/DAP 启动前都会 `ensureDirectories()`。

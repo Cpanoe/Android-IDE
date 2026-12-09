@@ -91,6 +91,8 @@ class DapManager(
         _threads.value = emptyList()
         _frames.value = emptyList()
         _variables.value = emptyList()
+        // debugpy 需要 usr/tmp 与可写的 home，重装工具链后这些目录可能缺失。
+        paths.ensureDirectories()
         _state.value = DapState.Starting("正在启动 debugpy…")
         scope.launch {
             val started = launcher.start(scriptPath, projectDir, System.getenv())

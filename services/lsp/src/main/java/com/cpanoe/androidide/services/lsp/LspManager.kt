@@ -32,6 +32,8 @@ class LspManager(private val paths: ToolchainPaths) {
         val current = client
         if (current != null && current.state.value is LspClient.State.Ready) return true
 
+        // 语言服务器也依赖 usr/tmp（jdtls 还要写 workspace），重装工具链后目录可能缺失。
+        paths.ensureDirectories()
         val specResult = LspServers.forLanguage(project.language, paths, projectDir)
         val spec = specResult.getOrElse { error ->
             mutableStatus.value = "智能提示：" + (error.message ?: "语言服务器不可用").lineSequence().first()
