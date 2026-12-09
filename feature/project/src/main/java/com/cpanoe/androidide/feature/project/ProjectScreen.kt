@@ -164,9 +164,11 @@ fun ProjectScreen(
                 onSave = viewModel::saveNow,
                 onRun = {
                     val project = state.project ?: return@ProjectToolbar
-                    viewModel.saveNow()
-                    runController.run(project)
-                    viewModel.showConsole()
+                    scope.launch {
+                        viewModel.saveAll()
+                        runController.run(project)
+                        viewModel.showConsole()
+                    }
                 },
                 onToggleConsole = viewModel::toggleConsole,
                 findVisible = findVisible,
@@ -316,7 +318,13 @@ fun ProjectScreen(
                 HorizontalDivider(color = IdeaColors.Border)
                 DebugPanel(
                     state = debugState,
-                    onStart = debugViewModel::startDebug,
+                    onStart = {
+                        // 调试读的也是磁盘上的脚本，先把没落盘的改动写完再启动。
+                        scope.launch {
+                            viewModel.saveAll()
+                            debugViewModel.startDebug()
+                        }
+                    },
                     onStop = debugViewModel::stopDebug,
                     onResume = debugViewModel::resume,
                     onPause = debugViewModel::pause,
@@ -336,9 +344,11 @@ fun ProjectScreen(
                     toolchain = toolchain,
                     onRun = {
                         val project = state.project ?: return@ConsolePanel
-                        viewModel.saveNow()
-                        runController.run(project)
-                        viewModel.refreshEntries()
+                        scope.launch {
+                            viewModel.saveAll()
+                            runController.run(project)
+                            viewModel.refreshEntries()
+                        }
                     },
                     onStop = runController::stop,
                     onClear = runController::clear,

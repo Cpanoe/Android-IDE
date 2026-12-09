@@ -201,6 +201,39 @@ class ProjectFilesViewModel(
         viewModelScope.launch { persist(path, file.content) }
     }
 
+    /**
+     * 运行/调试前把所有打开且未保存的文件写盘。
+     *
+     * 只保存当前文件是不够的：`RunPlan` 读的是磁盘上的文件，别的标签页如果还在 600ms
+     * 防抖窗口里没落盘，就会跑到旧代码。这里挂起直到全部写完（最多等 3 秒），
+     * 保证「看到的」和「运行的」是同一份代码。
+     */
+    suspend fun saveAll() {
+        val current = _state.value
+        val dirty = current.openFiles.filter { it.dirty }
+        if (dirty.isEmpty()) return
+        saveJobs.values.forEach { it.cancel() }
+        withContext(Dispatchers.IO) {
+            dirty.forEach { file ->
+                runCatching { repository.writeFile(projectId, file.path, file.content) }
+                    .onSuccess {
+                        _state.update { state ->
+                            state.copy(
+                                openFiles = state.openFiles.map {
+                                    if (it.path == file.path) it.copy(dirty = false) else it
+                                },
+                            )
+                        }
+                    }
+                    .onFailure { throwable ->
+                        _state.update {
+                            it.copy(errorMessage = throwable.message ?: "保存失败：${file.path}")
+                        }
+                    }
+            }
+        }
+    }
+
     fun toggleConsole() {
         _state.update { it.copy(consoleVisible = !it.consoleVisible) }
     }
