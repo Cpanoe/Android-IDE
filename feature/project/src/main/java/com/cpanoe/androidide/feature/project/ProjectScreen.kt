@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -99,6 +100,7 @@ fun ProjectScreen(
     val toolchain = remember(runState.exitCode, runState.running) { runController.status() }
     var treeDialog by remember { mutableStateOf<TreeDialog?>(null) }
     var showMenu by remember { mutableStateOf(false) }
+    var findVisible by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -147,6 +149,8 @@ fun ProjectScreen(
                     viewModel.showConsole()
                 },
                 onToggleConsole = viewModel::toggleConsole,
+                findVisible = findVisible,
+                onToggleFind = { findVisible = !findVisible },
                 showMenu = showMenu,
                 onMenuClick = { showMenu = !showMenu },
                 onDismissMenu = { showMenu = false },
@@ -189,6 +193,8 @@ fun ProjectScreen(
                             filePath = activeFile.path,
                             text = activeFile.content,
                             onTextChange = viewModel::onContentChanged,
+                            showFind = findVisible,
+                            onCloseFind = { findVisible = false },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -281,6 +287,8 @@ private fun ProjectToolbar(
     onSave: () -> Unit,
     onRun: () -> Unit,
     onToggleConsole: () -> Unit,
+    findVisible: Boolean,
+    onToggleFind: () -> Unit,
     showMenu: Boolean,
     onMenuClick: () -> Unit,
     onDismissMenu: () -> Unit,
@@ -315,6 +323,13 @@ private fun ProjectToolbar(
                 Icons.Default.PlayArrow,
                 contentDescription = "运行",
                 tint = if (running) IdeaColors.TextDim else IdeaColors.Success,
+            )
+        }
+        IconButton(onClick = onToggleFind) {
+            Icon(
+                Icons.Default.Search,
+                contentDescription = "查找",
+                tint = if (findVisible) IdeaColors.Accent else IdeaColors.TextDim,
             )
         }
         IconButton(onClick = onToggleConsole) {

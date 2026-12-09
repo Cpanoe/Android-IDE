@@ -29,11 +29,14 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":core:ui"))
+
     implementation(libs.androidx.core.ktx)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
 
     // 编辑器内核用 api 暴露：上层页面需要拿到 CodeEditor 实例（断点、跳转、折叠等）。
     api(libs.sora.editor)
