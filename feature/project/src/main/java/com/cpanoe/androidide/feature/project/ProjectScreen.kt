@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -48,6 +49,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -506,9 +508,17 @@ private fun FileTreePane(
                 }
             }
         }
-        LazyColumn {
-            items(entries, key = { it.path }) { entry ->
-                val depth = entry.path.count { it == '/' }
+        val tree = remember(entries) { buildTree(entries) }
+        val expanded = remember { mutableStateMapOf<String, Boolean>() }
+        LaunchedEffect(entries) {
+            tree.filter { it.entry.isDirectory }.forEach { node ->
+                if (!expanded.containsKey(node.entry.path)) expanded[node.entry.path] = true
+            }
+        }
+        val rows = visibleTreeRows(tree, expanded)
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            rows.forEach { row ->
+                val entry = row.entry
                 val selected = entry.path == activePath
                 Box {
                     Row(
@@ -516,14 +526,24 @@ private fun FileTreePane(
                             .fillMaxWidth()
                             .background(if (selected) IdeaColors.Selection else Color.Transparent)
                             .combinedClickable(
-                                onClick = { if (!entry.isDirectory) onOpenFile(entry.path) },
+                                onClick = {
+                                    if (entry.isDirectory) {
+                                        expanded[entry.path] = !(expanded[entry.path] ?: false)
+                                    } else {
+                                        onOpenFile(entry.path)
+                                    }
+                                },
                                 onLongClick = { menuPath = entry.path },
                             )
-                            .padding(start = (8 + depth * 10).dp, top = 5.dp, bottom = 5.dp, end = 4.dp),
+                            .padding(start = (6 + row.depth * 12).dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = if (entry.isDirectory) "▸ " else "  ",
+                            text = when {
+                                !entry.isDirectory -> "  "
+                                row.expanded -> "▾ "
+                                else -> "▸ "
+                            },
                             color = IdeaColors.TextDim,
                             fontSize = 11.sp,
                         )
@@ -575,6 +595,37 @@ private fun FileTreePane(
             }
         }
     }
+}
+
+/** 文件树的节点（目录包含子节点）。 */
+private data class TreeNode(val entry: ProjectEntry, val children: List<TreeNode>)
+
+/** 树中的一行：带缩进层级与展开状态。 */
+private data class TreeRowData(val entry: ProjectEntry, val depth: Int, val expanded: Boolean)
+
+/** 把扁平的文件列表还原成树（父路径前缀匹配）。 */
+private fun buildTree(entries: List<ProjectEntry>): List<TreeNode> {
+    val byParent = entries.groupBy { it.path.substringBeforeLast('/', "") }
+    fun build(parent: String): List<TreeNode> =
+        byParent[parent].orEmpty().map { entry ->
+            TreeNode(entry, if (entry.isDirectory) build(entry.path) else emptyList())
+        }
+    return build("")
+}
+
+/** 按展开状态把树压平，得到要显示的行。 */
+private fun visibleTreeRows(
+    nodes: List<TreeNode>,
+    expanded: Map<String, Boolean>,
+    depth: Int = 0,
+    out: MutableList<TreeRowData> = mutableListOf(),
+): List<TreeRowData> {
+    nodes.forEach { node ->
+        val isOpen = expanded[node.entry.path] == true
+        out += TreeRowData(node.entry, depth, isOpen)
+        if (node.entry.isDirectory && isOpen) visibleTreeRows(node.children, expanded, depth + 1, out)
+    }
+    return out
 }
 
 /** 文件树弹窗的四种形态。 */
