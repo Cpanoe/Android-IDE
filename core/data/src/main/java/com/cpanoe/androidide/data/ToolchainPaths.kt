@@ -17,7 +17,16 @@ class ToolchainPaths(val prefix: File) {
     val shareDir: File = File(prefix, "share")
     val tmpDir: File = File(prefix, "tmp")
     val homeDir: File = File(prefix, "home")
-    val javaHomeDir: File = File(prefix, "opt/openjdk")
+
+    /**
+     * JDK 安装位置。
+     *
+     * 我们自己打包时放在 `opt/openjdk`，但 Termux 的 openjdk-21 recipe 默认装在
+     * `lib/jvm/java-21-openjdk`；直接照搬官方归档时路径会不一样。
+     * 所以这里按几种常见位置探测（谁先有 `bin/javac` 就用谁），都不存在才回退到约定位置，
+     * 让「工具链未就绪」的提示里显示一个合理的路径。
+     */
+    val javaHomeDir: File = resolveJavaHome(prefix)
 
     fun ensureDirectories() {
         listOf(prefix, binDir, libDir, includeDir, shareDir, tmpDir, homeDir).forEach {
@@ -48,5 +57,27 @@ class ToolchainPaths(val prefix: File) {
             "LD_LIBRARY_PATH" to libPath,
             "JAVA_HOME" to javaHomeDir.absolutePath,
         )
+    }
+
+    private companion object {
+        /** 约定位置（我们自己打包时用这个）。 */
+        private const val DEFAULT_JAVA_SUBDIR = "opt/openjdk"
+
+        fun resolveJavaHome(prefix: File): File {
+            val candidates = listOf(
+                File(prefix, DEFAULT_JAVA_SUBDIR),
+                File(prefix, "lib/jvm/java-21-openjdk"),
+                File(prefix, "lib/jvm/java-17-openjdk"),
+                File(prefix, "lib/jvm"),
+            )
+            candidates.firstOrNull { File(it, "bin/javac").isFile }?.let { return it }
+            // Termux 可能带版本后缀（java-21-openjdk-21.0.13.1），扫一层
+            File(prefix, "lib/jvm").listFiles()
+                ?.filter { it.isDirectory }
+                ?.sortedBy { it.name }
+                ?.firstOrNull { File(it, "bin/javac").isFile }
+                ?.let { return it }
+            return File(prefix, DEFAULT_JAVA_SUBDIR)
+        }
     }
 }

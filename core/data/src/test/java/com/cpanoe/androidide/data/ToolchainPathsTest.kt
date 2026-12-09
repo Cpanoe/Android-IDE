@@ -76,4 +76,43 @@ class ToolchainPathsTest {
         // 传进来的基础环境要保留
         assertEquals("1", env["KEEP"])
     }
+
+    @Test
+    fun `没有 JDK 时回退到约定位置`() {
+        val p = paths()
+        assertEquals(File(p.prefix, "opt/openjdk"), p.javaHomeDir)
+    }
+
+    @Test
+    fun `JDK 在 lib jvm 下时自动探测`() {
+        val prefix = File(temp.root, "usr")
+        val jdk = File(prefix, "lib/jvm/java-21-openjdk")
+        File(jdk, "bin").mkdirs()
+        File(jdk, "bin/javac").writeText("")
+
+        assertEquals(jdk, ToolchainPaths(prefix).javaHomeDir)
+    }
+
+    @Test
+    fun `JDK 目录带版本后缀时也能探测到`() {
+        val prefix = File(temp.root, "usr")
+        val jdk = File(prefix, "lib/jvm/java-21-openjdk-21.0.13.1")
+        File(jdk, "bin").mkdirs()
+        File(jdk, "bin/javac").writeText("")
+
+        assertEquals(jdk, ToolchainPaths(prefix).javaHomeDir)
+    }
+
+    @Test
+    fun `opt openjdk 优先于 lib jvm`() {
+        val prefix = File(temp.root, "usr")
+        val ours = File(prefix, "opt/openjdk")
+        File(ours, "bin").mkdirs()
+        File(ours, "bin/javac").writeText("")
+        val termux = File(prefix, "lib/jvm/java-21-openjdk")
+        File(termux, "bin").mkdirs()
+        File(termux, "bin/javac").writeText("")
+
+        assertEquals(ours, ToolchainPaths(prefix).javaHomeDir)
+    }
 }
