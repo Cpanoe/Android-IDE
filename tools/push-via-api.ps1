@@ -75,8 +75,13 @@ try {
         -Body ([System.Text.Encoding]::UTF8.GetBytes($refJson)) -ContentType 'application/json; charset=utf-8' | Out-Null
     Write-Host "refs/heads/$Branch -> $($commit.sha)"
 
-    git -c http.proxy= -c https.proxy= fetch "https://ghfast.top/https://github.com/$Repo.git" "${Branch}:refs/remotes/upstream-mirror/${Branch}" 2>&1 | Out-Host
-    Write-Host ("upstream now: " + (git rev-parse "refs/remotes/upstream-mirror/$Branch"))
+    $ErrorActionPreference = 'Continue'
+    git -c http.proxy= -c https.proxy= -c core.quotepath=false fetch --quiet "https://ghfast.top/https://github.com/$Repo.git" "+refs/heads/${Branch}:refs/remotes/upstream-mirror/${Branch}" 2>$null
+    $mirrored = (git rev-parse "refs/remotes/upstream-mirror/$Branch").Trim()
+    Write-Host "upstream now: $mirrored"
+    # Keep the local branch in step with what we just wrote through the API (same tree, different sha).
+    git update-ref "refs/heads/$Branch" $mirrored
+    Write-Host "local $Branch -> $mirrored"
 }
 finally {
     Pop-Location
