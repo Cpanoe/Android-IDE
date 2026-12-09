@@ -105,8 +105,15 @@ jobs:
           # 校验和仍是配方里那个 sha256，所以等同官方源。
           # 注意：docker 里挂载的是 termux-packages 目录本身，所以源码包要复制进这个目录才能被容器看到。
           mkdir -p ci-sources
-          cp "$GITHUB_WORKSPACE"/ci/sources/*.tar.gz ci-sources/
+          cp "$GITHUB_WORKSPACE"/ci/sources/* ci-sources/
+          # libedit：thrysoee.dk 对 CI 出口 IP 返回 454
           sed -i "s|^TERMUX_PKG_SRCURL=https://thrysoee.dk/editline/|TERMUX_PKG_SRCURL=file:///home/builder/termux-packages/ci-sources/|" packages/libedit/build.sh
+          # rxvt-unicode：dist.schmorp.de 连不上（curl 35 reset），但 ncurses 只是拿它的 terminfo
+          sed -i "s|https://dist.schmorp.de/rxvt-unicode/Attic/|file:///home/builder/termux-packages/ci-sources/|" packages/ncurses/build.sh
+          echo "--- ci-sources ---"
+          ls -l ci-sources
+          echo "--- patched SRCURL ---"
+          grep -n "ci-sources" packages/libedit/build.sh packages/ncurses/build.sh
           grep -n 'TERMUX_PKG_SRCURL' packages/libedit/build.sh
           # openjdk-21 的运行期依赖里有 alsa-plugins（JVM 声音输出），它会拖进 pulseaudio → libsndfile；
           # pulseaudio 的 meson 在交叉编译环境里找不到 sndfile（依赖链解析问题），整组构建因此失败。

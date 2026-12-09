@@ -10,3 +10,7 @@ gradlew text eol=lf
 *.json text eol=lf
 *.c text eol=lf
 *.h text eol=lf
+# 源码压缩包一律按二进制处理，避免换行符转换破坏校验和
+*.tar.bz2 binary
+*.tar.gz binary
+*.targz binary
