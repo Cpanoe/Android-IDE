@@ -25,55 +25,79 @@ object TarGzExtractor {
 
     fun extract(gzipStream: InputStream, destination: File, onEntry: (String) -> Unit = {}) {
         destination.mkdirs()
-        GZIPInputStream(gzipStream, 64 * 1024).use { input ->
-            val header = ByteArray(BLOCK)
-            var pendingPath: String? = null
+        GZIPInputStream(gzipStream, 64 * 1024).use { input -> extractTar(input, destination, onEntry) }
+    }
 
-            while (true) {
-                if (!readFully(input, header)) break
-                if (isZeroHeader(header)) break
+    /**
+     * 自动识别 gzip 与裸 tar。
+     *
+     * 这不是"顺手加的"：`assets/` 里的 `xxx.tar.gz` 会被 AAPT2 **自动解压成裸 tar**
+     * 并改名为 `xxx.tar`（见 docs/07 的踩坑记录），所以内置工具链的归档
+     * 进 APK 后不再有 gzip 头。这里靠魔数 1F 8B 判断，两种都能吃。
+     */
+    fun extractArchive(input: InputStream, destination: File, onEntry: (String) -> Unit = {}) {
+        val buffered = input.buffered(64 * 1024)
+        buffered.mark(2)
+        val first = buffered.read()
+        val second = buffered.read()
+        buffered.reset()
+        val isGzip = first == 0x1f && second == 0x8b
+        Log.i(TAG, "解包归档：${if (isGzip) "gzip" else "tar"}")
+        if (isGzip) extract(buffered, destination, onEntry)
+        else {
+            destination.mkdirs()
+            extractTar(buffered, destination, onEntry)
+        }
+    }
 
-                val typeFlag = (header[156].toInt() and 0xFF).toChar()
-                val size = readOctal(header, 124, 12)
+    private fun extractTar(input: InputStream, destination: File, onEntry: (String) -> Unit) {
+        val header = ByteArray(BLOCK)
+        var pendingPath: String? = null
 
-                when (typeFlag) {
-                    'x', 'g' -> {
-                        val body = readBody(input, size)
-                        val path = parsePaxPath(body)
-                        if (path != null) pendingPath = path
+        while (true) {
+            if (!readFully(input, header)) break
+            if (isZeroHeader(header)) break
+
+            val typeFlag = (header[156].toInt() and 0xFF).toChar()
+            val size = readOctal(header, 124, 12)
+
+            when (typeFlag) {
+                'x', 'g' -> {
+                    val body = readBody(input, size)
+                    val path = parsePaxPath(body)
+                    if (path != null) pendingPath = path
+                }
+
+                'L' -> pendingPath = readBody(input, size)
+                    .toString(Charsets.UTF_8)
+                    .trimEnd('\u0000')
+
+                'K' -> readBody(input, size)
+
+                else -> {
+                    val rawName = readString(header, 0, 100)
+                    val prefix = readString(header, 345, 155)
+                    val linkName = readString(header, 157, 100)
+                    val mode = readOctal(header, 100, 8)
+
+                    val name = pendingPath
+                        ?: if (prefix.isEmpty()) rawName else "$prefix/$rawName"
+                    pendingPath = null
+
+                    val target = resolveSafely(destination, name)
+                    if (target == null) {
+                        Log.w(TAG, "跳过不安全路径：$name")
+                        skipBody(input, size)
+                        continue
                     }
 
-                    'L' -> pendingPath = readBody(input, size)
-                        .toString(Charsets.UTF_8)
-                        .trimEnd('\u0000')
-
-                    'K' -> readBody(input, size)
-
-                    else -> {
-                        val rawName = readString(header, 0, 100)
-                        val prefix = readString(header, 345, 155)
-                        val linkName = readString(header, 157, 100)
-                        val mode = readOctal(header, 100, 8)
-
-                        val name = pendingPath
-                            ?: if (prefix.isEmpty()) rawName else "$prefix/$rawName"
-                        pendingPath = null
-
-                        val target = resolveSafely(destination, name)
-                        if (target == null) {
-                            Log.w(TAG, "跳过不安全路径：$name")
-                            skipBody(input, size)
-                            continue
-                        }
-
-                        when (typeFlag) {
-                            '5' -> target.mkdirs()
-                            '2' -> createSymlink(target, linkName)
-                            '1' -> createHardLink(destination, linkName, target)
-                            else -> writeFile(input, target, size, mode)
-                        }
-                        onEntry(name)
+                    when (typeFlag) {
+                        '5' -> target.mkdirs()
+                        '2' -> createSymlink(target, linkName)
+                        '1' -> createHardLink(destination, linkName, target)
+                        else -> writeFile(input, target, size, mode)
                     }
+                    onEntry(name)
                 }
             }
         }

@@ -26,6 +26,17 @@ enum class ToolchainComponent(
         LLVM -> File(paths.binDir, "clang").let { it.exists() && it.canExecute() }
     }
 
+    /**
+     * 打进 APK 时用的文件名的候选列表（按优先级）。
+     *
+     * 为什么不用 `.tar.gz`：AAPT2 会把 `assets/` 里以 `.tar.gz` 结尾的文件**自动解压成裸 tar**
+     * 并存成 `xxx.tar`（构建产物里实测到过，python 归档 36.5 MB → 124 MB），
+     * 体积会翻三倍；LLVM 那种包更夸张。改成 `.targz` 后 AAPT2 就不动它。
+     * 但老版本构建产物可能还是 `.tar`，所以这里按顺序都试一遍。
+     */
+    val bundledAssetNames: List<String>
+        get() = listOf("prefix-$id.targz", "prefix-$id.tar.gz", "prefix-$id.tar")
+
     /** 安装后在 app 里用来验证的入口。 */
     fun entryPoint(paths: ToolchainPaths): String = when (this) {
         PYTHON -> File(paths.binDir, "python3").absolutePath

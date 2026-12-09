@@ -59,15 +59,19 @@ kotlin {
  * 目录里放 `prefix-python.tar.gz` / `prefix-java.tar.gz` / `prefix-llvm.tar.gz` 即可；
  * 不加这个参数时 APK 里不带工具链（约 15 MB），首次使用从 Release 下载或离线导入。
  *
- * 注意：带上 LLVM（420 MB）和 JDK 之后 APK 会有 600 MB+，超过一些分发渠道的限制，
- * 所以这是个显式开关，不是默认行为。
+ * 为什么复制时要把 `.tar.gz` 改名成 `.targz`：AAPT2 会把 assets 里以 `.tar.gz` 结尾的文件
+ * **自动解压成裸 tar**（构建产物里实测：python 36.5 MB → 124 MB），体积翻三倍。
+ * 改成 `.targz` 后 AAPT2 不认这个后缀，会按普通资源压缩，体积几乎不变。
  */
 val bundledToolchainDir: String? = providers.gradleProperty("bundledToolchain").orNull
 if (!bundledToolchainDir.isNullOrBlank()) {
+    // 注意：这里必须用 rootProject.file(...)，否则相对路径会按 app/ 解析（找不到目录又不报错）
+    val bundledToolchainSource = rootProject.file(bundledToolchainDir)
     val copyBundledToolchain = tasks.register<Copy>("copyBundledToolchain") {
-        from(bundledToolchainDir)
+        from(bundledToolchainSource)
         include("prefix-*.tar.gz", "manifest-*.json")
         into(layout.projectDirectory.dir("src/main/assets/toolchain"))
+        rename { name -> name.replace(".tar.gz", ".targz") }
     }
     tasks.named("preBuild") { dependsOn(copyBundledToolchain) }
 }

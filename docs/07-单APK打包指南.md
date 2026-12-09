@@ -6,7 +6,7 @@
 ## 1. 现在的状态
 
 - 代码侧已经打通：`ToolchainInstaller.bundledAsset()` / `installFromAssets()` 会优先从
-  `assets/toolchain/prefix-*.tar.gz` 安装；找不到才回退到网络下载。
+  `assets/toolchain/prefix-*.targz`（或 `.tar.gz` / `.tar`）安装；找不到才回退到网络下载。
 - 构建侧有一个显式开关 `-PbundledToolchain=<目录>`，把归档复制进 `app/src/main/assets/toolchain/`
   再打包（见 `app/build.gradle.kts` 末尾的 `copyBundledToolchain` 任务）。
 - 默认**不打**工具链：带 LLVM + JDK 的 APK 会到 600 MB+，不适合每轮调试都装。
@@ -37,7 +37,7 @@ tar -tzf app\build\outputs\apk\debug\app-debug.apk | Select-String 'assets/toolc
 ```
 
 装到设备后打开「工具链」页，每组显示「未安装 / 下载安装」，点一下就会走
-`installFromAssets`（日志里会写「使用 APK 内置工具链 toolchain/prefix-xxx.tar.gz」），全程不联网。
+`installFromAssets`（日志里会写「使用 APK 内置工具链 …」），全程不联网。
 
 ## 4. 体积与设备要求
 
@@ -48,7 +48,14 @@ tar -tzf app\build\outputs\apk\debug\app-debug.apk | Select-String 'assets/toolc
 
 ## 5. 已知坑
 
-1. **assets 里的大文件会被 Gradle 压缩**：`aapt` 对 `.tar.gz` 默认不压缩（已是压缩格式），所以 APK 体积≈归档大小之和。
+1. **AAPT2 会把 `assets/` 里以 `.tar.gz` 结尾的文件自动解压成裸 tar 并改名**（实测：`prefix-python.tar.gz`
+   36.5 MB → APK 里变成 `assets/toolchain/prefix-python.tar` 124.4 MB，体积翻三倍；LLVM 那种包更夸张）。
+   所以 `copyBundledToolchain` 复制时把后缀改成 `.targz`，AAPT2 就不动它了 —— 实测 APK 里是
+   `assets/toolchain/prefix-python.targz` 38.2 MB，整包 50.5 MB。
+   代码侧读资产时按 `.targz` → `.tar.gz` → `.tar` 顺序找，三种命名都能用；
+   `TarGzExtractor.extractArchive()` 靠魔数 `1F 8B` 区分 gzip / 裸 tar。
+2. **`-PbundledToolchain` 的相对路径按仓库根解析**：Gradle 的 `from(String)` 默认相对 `app/`，
+   找不到目录时 Copy 任务静默成功（也不报错）。代码里已改成 `rootProject.file(dir)`。
 2. **不要把这些归档提交进仓库**：`.gitignore` 已经忽略 `app/src/main/assets/toolchain/*.tar.gz`；
    用 `tools/fetch-toolchains.ps1` 在本地拉取即可。
 3. **解压需要可执行权限**：`TarGzExtractor` 会按 tar 头里的 mode 调 `Os.chmod`，

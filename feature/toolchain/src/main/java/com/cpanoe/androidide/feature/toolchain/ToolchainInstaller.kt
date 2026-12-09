@@ -40,8 +40,13 @@ class ToolchainInstaller(
      * `-PbundledToolchain=<目录>` 把归档复制进 assets。
      */
     fun bundledAsset(component: ToolchainComponent): String? {
-        val path = "toolchain/${component.assetName}"
-        return runCatching { appContext.assets.open(path).close() }.map { path }.getOrNull()
+        // 依次尝试 .targz / .tar.gz / .tar：AAPT2 会把 .tar.gz 解压改名成 .tar，
+        // 所以同一个构建产物在不同打包行为下可能是不同名字（见 ToolchainComponent.bundledAssetNames）。
+        for (name in component.bundledAssetNames) {
+            val path = "toolchain/$name"
+            if (runCatching { appContext.assets.open(path).close() }.isSuccess) return path
+        }
+        return null
     }
 
     /** 从 APK 的 assets 里安装（不联网、不校验 sha256，因为是打包时自己放进去的）。 */
@@ -50,7 +55,7 @@ class ToolchainInstaller(
         onProgress: (Progress) -> Unit = {},
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val path = bundledAsset(component) ?: error("APK 里没有内置 ${component.assetName}")
+            val path = bundledAsset(component) ?: error("APK 里没有内置 ${component.assetName}（尝试过 ${component.bundledAssetNames.joinToString("/")}）")
             onProgress(Progress("安装内置工具链：${component.assetName}", 0.1f))
             appContext.assets.open(path).use { input -> extractWithProgress(input, onProgress) }
             onProgress(Progress("安装完成", 1f))
@@ -106,7 +111,7 @@ class ToolchainInstaller(
         onProgress: (Progress) -> Unit,
     ) {
         var count = 0
-        TarGzExtractor.extract(input, paths.prefix.parentFile) { _ ->
+        TarGzExtractor.extractArchive(input, paths.prefix.parentFile) { _ ->
             count++
             if (count % 200 == 0) {
                 onProgress(Progress("解压中… 已解压 $count 个条目", 0.85f))
@@ -116,7 +121,7 @@ class ToolchainInstaller(
 
     /** filesDir/toolchain-import/ 里现成的 tar.gz。 */
     fun localArchives(): List<File> = importDir.listFiles()
-        ?.filter { it.isFile && it.name.endsWith(".tar.gz") }
+        ?.filter { it.isFile && (it.name.endsWith(".tar.gz") || it.name.endsWith(".targz") || it.name.endsWith(".tar")) }
         ?.sortedBy { it.name }
         .orEmpty()
 

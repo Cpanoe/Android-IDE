@@ -39,6 +39,15 @@
 ![工具链管理](docs/screenshots/04-toolchain.png)
 ![调试面板](docs/screenshots/05-debug.png)
 
+## 单 APK（工具链随包分发）
+
+机制已就绪并本地验证过体积：`.\gradlew.bat :app:assembleDebug "-PbundledToolchain=<归档目录>"`。
+实测把 `prefix-python.tar.gz`（36.5 MB）打进 debug APK 后整包 **50.5 MB**，
+APK 内条目是 `assets/toolchain/prefix-python.targz`（38.2 MB，未被解压）。
+
+踩过一个坑：**AAPT2 会把 assets 里 `.tar.gz` 后缀的文件自动解压成裸 tar 并改名**（同文件会涨到 124 MB），
+所以复制时改后缀成 `.targz`；读取侧按 `.targz`/`.tar.gz`/`.tar` 三种名字都试，
+解包器靠 gzip 魔数自动区分。详见 [docs/07](docs/07-单APK打包指南.md)。
 ## 文档
 
 逐项对照原始需求的表格见 [docs/08-需求对照表.md](docs/08-需求对照表.md)（✅ 实测 / 🟡 链路验证 / ❌ 未做）。
