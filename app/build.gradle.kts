@@ -52,7 +52,9 @@ kotlin {
 dependencies {
     implementation(project(":core:data"))
     implementation(project(":core:process"))
+    implementation(project(":core:ui"))
     implementation(project(":feature:project"))
+    implementation(project(":feature:run"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

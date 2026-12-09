@@ -48,6 +48,7 @@ fun AndroidIdeNavHost(container: AppContainer) {
             )
             ProjectScreen(
                 viewModel = viewModel,
+                runController = container.runController,
                 onBack = { navController.popBackStack() },
             )
         }

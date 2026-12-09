@@ -23,5 +23,7 @@ rootProject.name = "Android-IDE"
 include(":app")
 include(":core:data")
 include(":core:process")
+include(":core:ui")
 include(":feature:project")
 include(":feature:code")
+include(":feature:run")

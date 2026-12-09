@@ -14,6 +14,15 @@ enum class ProjectLanguage(
     PYTHON("python", "Python", "main.py"),
     ;
 
+    /** 列表里用的短标签（模仿 IDEA 的文件类型角标）。 */
+    val tag: String
+        get() = when (this) {
+            JAVA -> "J"
+            C -> "C"
+            CPP -> "C++"
+            PYTHON -> "Py"
+        }
+
     companion object {
         fun fromId(id: String): ProjectLanguage =
             entries.firstOrNull { it.id == id } ?: JAVA
