@@ -14,11 +14,12 @@
 | IDEA Darcula 风格界面（启动页 / 项目页 / 工具栏 / 文件树 / 标签页 / 状态栏 / 运行窗口 / 调试面板） | ✅ | `docs/screenshots/01~05` |
 | 编辑器：TextMate 高亮（Java/C/C++/Python）、行号、自动缩进、括号配对、多标签、自动保存、光标行列号、查找替换 | ✅ | 编辑器截图、替换后落盘校验 |
 | 项目管理：新建（四语言模板）、删除、文件树（可折叠）、新建/重命名/删除文件与目录、zip 导入/导出 | ✅ | 新建 `Util.java`、`src/main/Foo.java` 等实测 |
+| 在项目中查找：全项目纯文本搜索（跳过 build 与二进制），结果可点击跳转 | ✅ | 搜 `print` 得到 `1 处匹配 · main.py:2` |
 | 设置页：字号 / Tab 宽度 / 自动换行 / 行号，改完即时生效并持久化 | ✅ | 调到 20 sp 后编辑器字号变大 |
 | 运行引擎：编译/运行命令、工具链环境变量、stdout/stderr 实时输出、停止、stdin、退出码与耗时 | ✅ | 运行窗口截图 |
 | CPython 3.14 本地运行 | ✅ | `Hello from PyDemo (Python)`、`退出码 0，用时 417 ms` |
 | 工具链管理：tar.gz 解包（保留执行位与软链）、sha256 校验、多镜像下载、离线导入 | ✅ | `usr/lib/libz.so.1.4`、`usr/bin/python3` 实测 |
-| LSP 客户端（JSON-RPC 分帧、进程管理、诊断波浪线、补全弹窗） | ✅（假服务器验证） | 诊断 tooltip、补全候选截图 |
+| LSP 客户端（JSON-RPC 分帧、进程管理、诊断波浪线、补全弹窗、跳转到定义、查找引用） | ✅（假服务器验证） | 诊断 tooltip、补全候选、`行 2, 列 5` 跳转、`引用（2 处）` 截图 |
 | DAP 客户端（协议层、debugpy 启动器、断点/单步/变量/调用栈/求值 UI） | 🟡（失败路径验证） | 面板显示「No module named debugpy」 |
 | CI：用 termux-packages 按 `com.cpanoe.androidide` 前缀交叉编译工具链 | ✅ | Release 里有 `prefix-zlib.tar.gz`、`prefix-python.tar.gz` |
 
@@ -32,7 +33,7 @@
 - **真 pylsp**：Python 3.14 在 PyPI 上没有 `ujson` 的 aarch64 轮子，pip 退化成源码编译，而模拟器里没有编译器。链路已用假服务器验证。
 - **debugpy**：同上，`pip install debugpy` 需要编译器。
 - **单 APK 打包**：工具链体积大（Python 解压约 700 MB），还没做进 APK。
-- **C/C++ 与 Java 的端到端编译运行**、**跳转定义/查找引用**、**代码折叠**。
+- **C/C++ 与 Java 的端到端编译运行**、**代码折叠**（Sora Editor 没有内置折叠，需要自己做折叠区域模型）。
 
 ![工具链管理](docs/screenshots/04-toolchain.png)
 ![调试面板](docs/screenshots/05-debug.png)
