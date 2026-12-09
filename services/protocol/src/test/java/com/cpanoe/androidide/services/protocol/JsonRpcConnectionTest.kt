@@ -86,6 +86,8 @@ class JsonRpcConnectionTest {
         paramsKey: String = "params",
         resultKey: String = "result",
         eventKey: String = paramsKey,
+        responseIdKey: String = "id",
+        requestIdKey: String = "id",
         handler: (JSONObject) -> List<JSONObject>,
     ) {
         // 客户端 -> 服务端
@@ -97,7 +99,7 @@ class JsonRpcConnectionTest {
 
         val serverWire = Wire(serverSideIn, serverSideOut)
         val server = FakeServer(serverWire, handler)
-        val connection = JsonRpcConnection(clientIn, clientOut, "test", paramsKey, resultKey, eventKey)
+        val connection = JsonRpcConnection(clientIn, clientOut, "test", paramsKey, resultKey, eventKey, responseIdKey, requestIdKey)
         val logs = CopyOnWriteArrayList<String>()
 
         init {
@@ -228,6 +230,110 @@ class JsonRpcConnectionTest {
             assertEquals("continue", sent.optString("method"))
             assertTrue("DAP 请求体字段应该是 arguments", sent.has("arguments"))
             assertEquals(1, sent.getJSONObject("arguments").optInt("threadId"))
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `DAP 响应用 request_seq 回指请求（没有 id 字段）`() {
+        val fixture = Fixture(
+            paramsKey = "arguments",
+            resultKey = "body",
+            eventKey = "body",
+            responseIdKey = "request_seq",
+            requestIdKey = "seq",
+        ) { request ->
+            listOf(
+                // 先来一条事件（DAP 真正启动时 Adapter 会先发 telemetry 事件）
+                JSONObject()
+                    .put("seq", 1)
+                    .put("type", "event")
+                    .put("event", "output")
+                    .put("body", JSONObject().put("output", "telemetry")),
+                // 再来响应：注意没有 id，只有 request_seq
+                JSONObject()
+                    .put("seq", 2)
+                    .put("type", "response")
+                    .put("request_seq", request.optInt("seq"))
+                    .put("success", true)
+                    .put("command", "initialize")
+                    .put("body", JSONObject().put("supportsConfigurationDoneRequest", true)),
+            )
+        }
+        try {
+            val result = runBlocking {
+                fixture.connection.request("initialize", JSONObject().put("clientID", "test"))
+            }
+            assertTrue("DAP 响应应当被 request_seq 匹配到，实际 $result", result is JSONObject)
+            assertTrue((result as JSONObject).optBoolean("supportsConfigurationDoneRequest"))
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `DAP 事件用 event 字段分发到 onNotification`() {
+        val events = CopyOnWriteArrayList<Pair<String, JSONObject?>>()
+        val fixture = Fixture(
+            paramsKey = "arguments",
+            resultKey = "body",
+            eventKey = "body",
+            responseIdKey = "request_seq",
+            requestIdKey = "seq",
+        ) { request ->
+            listOf(
+                JSONObject()
+                    .put("seq", 1)
+                    .put("type", "event")
+                    .put("event", "initialized")
+                    .put("body", JSONObject().put("ok", 1)),
+                JSONObject()
+                    .put("seq", 2)
+                    .put("type", "response")
+                    .put("request_seq", request.optInt("seq"))
+                    .put("success", true)
+                    .put("command", "initialize")
+                    .put("body", JSONObject()),
+            )
+        }
+        fixture.connection.onNotification = { name, params -> events += name to params }
+        try {
+            // 先发一个请求，FakeServer 收到后才会把事件推回来
+            runBlocking { fixture.connection.request("initialize", JSONObject()) }
+            waitUntil { events.isNotEmpty() }
+            assertEquals("initialized", events.first().first)
+            assertEquals(1, events.first().second?.optInt("ok"))
+        } finally {
+            fixture.close()
+        }
+    }
+
+    @Test
+    fun `DAP 失败响应返回 null 并记日志`() {
+        val fixture = Fixture(
+            paramsKey = "arguments",
+            resultKey = "body",
+            eventKey = "body",
+            responseIdKey = "request_seq",
+            requestIdKey = "seq",
+        ) { request ->
+            listOf(
+                JSONObject()
+                    .put("seq", 1)
+                    .put("type", "response")
+                    .put("request_seq", request.optInt("seq"))
+                    .put("success", false)
+                    .put("command", "setBreakpoints")
+                    .put("message", "unable to set breakpoint"),
+            )
+        }
+        try {
+            val result = runBlocking {
+                fixture.connection.request("setBreakpoints", JSONObject().put("lines", JSONArray()))
+            }
+            assertNull(result)
+            waitUntil { fixture.logs.any { it.contains("unable to set breakpoint") } }
         } finally {
             fixture.close()
         }

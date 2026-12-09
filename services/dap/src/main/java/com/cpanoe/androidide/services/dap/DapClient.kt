@@ -45,6 +45,14 @@ class DapClient(
             paramsKey = "arguments",
             resultKey = "body",
             eventKey = "body",
+            // DAP 的响应没有 id 字段，用它自己提供的 request_seq 回指请求。
+            responseIdKey = "request_seq",
+            // DAP 的请求用 seq 标识自己，Adapter 会把它回填到 request_seq。
+            requestIdKey = "seq",
+            // DAP 的消息必须带外层 type，否则 Adapter 直接不理。
+            requestType = "request",
+            // DAP 用 command 字段表示要执行什么（LSP 是 method）。
+            commandKey = "command",
         )
         connection = conn
         conn.onNotification = ::handleNotification
@@ -72,7 +80,14 @@ class DapClient(
         return conn.request(command, arguments, timeoutMs) as? JSONObject
     }
 
-    /** 握手：initialize → 等 initialized 事件 → setBreakpoints → configurationDone。 */
+    /**
+     * 握手：initialize → 等 initialized 事件 → attach → setBreakpoints → configurationDone。
+     *
+     * 注意 attach：debugpy（以及多数 DAP 适配器）规定 configurationDone 只能在
+     * launch / attach 请求的处理过程中发出，否则会回
+     * “"configurationDone" is only allowed during handling of a "launch" or an "attach" request”。
+     * 我们是用 `--listen --wait-for-client` 起进程再连上去的，所以在客户端侧对应的是 attach。
+     */
     suspend fun initialize(clientName: String, breakpoints: Map<String, Set<Int>>): Boolean {
         val args = JSONObject().apply {
             put("clientID", "android-ide")
@@ -89,6 +104,15 @@ class DapClient(
         val capabilities = result.optJSONObject("capabilities")
         onLog?.invoke("调试适配器能力：${capabilities?.keys()?.asSequence()?.joinToString(",") ?: "未知"}")
         withTimeoutOrNull(5_000L) { initialized.await() }
+        // debugpy 的 attach：给出 connect 段（本地 socket 已连上，端口无关紧要）
+        val attachArgs = JSONObject().apply {
+            put("connect", JSONObject())
+            put("justMyCode", false)
+        }
+        val attached = request("attach", attachArgs, timeoutMs = 20_000L)
+        if (attached == null) {
+            onLog?.invoke("attach 没有响应，仍继续尝试配置断点")
+        }
         applyBreakpoints(breakpoints)
         configurationDone()
         setState(DapState.Running("已开始调试"))
@@ -249,7 +273,10 @@ class DapClient(
             }
             "output" -> {
                 val category = params.optString("category", "stdout")
-                onOutput?.invoke(category, params.optString("output"))
+                // telemetry 是 debugpy 自己的版本信息，不属于程序输出
+                if (category != "telemetry") {
+                    onOutput?.invoke(category, params.optString("output"))
+                }
             }
             "terminated" -> setState(DapState.Terminated(null))
             "exited" -> setState(DapState.Terminated(params.optInt("exitCode").takeIf { params.has("exitCode") }))

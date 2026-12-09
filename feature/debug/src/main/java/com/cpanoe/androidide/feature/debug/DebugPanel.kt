@@ -178,10 +178,8 @@ private fun DebugToolbar(
     onStepOut: () -> Unit,
     onClear: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Column(modifier = Modifier.fillMaxWidth().background(IdeaColors.Panel)) {
+        // 状态单独占一行：按钮多的时候挤在一行会把状态文字压成「调…」
         Text(
             text = statusText(state.state),
             color = statusColor(state.state),
@@ -189,19 +187,25 @@ private fun DebugToolbar(
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 6.dp),
         )
-        if (state.isActive) {
-            ToolButton("继续", onResume, enabled = state.isPaused)
-            ToolButton("暂停", onPause, enabled = state.state is DapState.Running)
-            ToolButton("步入", onStepInto, enabled = state.isPaused)
-            ToolButton("步过", onStepOver, enabled = state.isPaused)
-            ToolButton("步出", onStepOut, enabled = state.isPaused)
-            ToolButton("停止", onStop, enabled = true, danger = true)
-        } else {
-            ToolButton("开始调试", onStart, enabled = true)
+        Row(
+            modifier = Modifier.fillMaxWidth().height(34.dp).padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Start,
+        ) {
+            if (state.isActive) {
+                ToolButton("继续", onResume, enabled = state.isPaused)
+                ToolButton("暂停", onPause, enabled = state.state is DapState.Running)
+                ToolButton("步入", onStepInto, enabled = state.isPaused)
+                ToolButton("步过", onStepOver, enabled = state.isPaused)
+                ToolButton("步出", onStepOut, enabled = state.isPaused)
+                ToolButton("停止", onStop, enabled = true, danger = true)
+            } else {
+                ToolButton("开始调试", onStart, enabled = true)
+            }
+            ToolButton("清空", onClear, enabled = true)
         }
-        ToolButton("清空", onClear, enabled = true)
     }
 }
 

@@ -25,6 +25,28 @@ class JsonRpcConnection(
     private val resultKey: String = "result",
     /** 通知/事件体字段名：LSP 用 params，DAP 的事件用 body。 */
     private val eventKey: String = paramsKey,
+    /**
+     * 响应里回指请求的字段名：JSON-RPC（LSP）用 `id`，DAP 用 `request_seq`。
+     * 这一点在真机上踩过：DAP 的响应没有 `id` 字段，用 `id` 去找永远匹配不上，
+     * 表现为每个请求都超时（日志里是「initialize 没有响应」）。
+     */
+    private val responseIdKey: String = "id",
+    /**
+     * 请求里标识自己的字段名：JSON-RPC（LSP）用 `id`，DAP 用 `seq`。
+     * DAP 的 Adapter 会把它原样回填到响应的 `request_seq` 里。
+     */
+    private val requestIdKey: String = "id",
+    /**
+     * 外层消息类型字段：JSON-RPC（LSP）没有这个字段（传 null），
+     * DAP 必须带 `"type": "request"`，否则 Adapter 不认。
+     */
+    private val requestType: String? = null,
+    /**
+     * 请求里「要执行什么」的字段名：JSON-RPC（LSP）用 `method`，DAP 用 `command`。
+     * 这一点也是真机上试出来的：字段名写错时 debugpy 不报错、也不回响应，
+     * 表现为「initialize 没有响应」。
+     */
+    private val commandKey: String = "method",
 ) {
 
     private val writeLock = Any()
@@ -68,9 +90,14 @@ class JsonRpcConnection(
         val deferred = CompletableDeferred<Any?>()
         pending[id] = deferred
         val message = JSONObject()
-            .put("jsonrpc", "2.0")
-            .put("id", id)
-            .put("method", method)
+        if (requestIdKey == "id") {
+            message.put("jsonrpc", "2.0")
+        }
+        if (requestType != null) {
+            message.put("type", requestType)
+        }
+        message.put(requestIdKey, id)
+        message.put(commandKey, method)
         if (params != null) message.put(paramsKey, params)
         return try {
             if (!send(message.toString())) {
@@ -84,6 +111,7 @@ class JsonRpcConnection(
     }
 
     fun notify(method: String, params: JSONObject?) {
+        // 目前只用于 LSP 的通知（DAP 客户端不发通知：它只发 request）
         val message = JSONObject()
             .put("jsonrpc", "2.0")
             .put("method", method)
@@ -124,7 +152,10 @@ class JsonRpcConnection(
                     break
                 }
                 val body = readFully(length) ?: break
-                dispatch(String(body, Charsets.UTF_8))
+                // 单个消息的处理异常不应该干掉整条读线程（真机上 debugpy 的
+                // debugpySockets 事件曾把读线程带走，表现为后续请求全部超时）。
+                runCatching { dispatch(String(body, Charsets.UTF_8)) }
+                    .onFailure { onLog?.invoke("消息处理异常：${it.message}") }
             }
         } catch (e: Exception) {
             if (!closed) onLog?.invoke("读取异常：${e.message}")
@@ -181,10 +212,31 @@ class JsonRpcConnection(
             onLog?.invoke("无法解析的消息：${text.take(200)}")
             return
         }
+        val type = message.optString("type", "")
         val id = if (message.has("id") && !message.isNull("id")) message.optInt("id", -1) else -1
+        val responseId = if (message.has(responseIdKey) && !message.isNull(responseIdKey)) {
+            message.optInt(responseIdKey, -1)
+        } else {
+            -1
+        }
         val method = message.optString("method", "")
 
         when {
+            // DAP：事件（没有 method 字段，事件名在 event 里，参数在 body 里）
+            type == "event" -> {
+                val eventName = message.optString("event", method)
+                onNotification?.invoke(eventName, message.optJSONObject(eventKey))
+            }
+            // DAP：响应（用 request_seq 回指请求，失败时 success=false + message）
+            type == "response" -> {
+                val deferred = pending.remove(responseId)
+                if (!message.optBoolean("success", true)) {
+                    onLog?.invoke("请求失败（${message.optString(commandKey, method)}）：${message.optString("message")}")
+                    deferred?.complete(null)
+                } else {
+                    deferred?.complete(message.opt(resultKey))
+                }
+            }
             method.isNotEmpty() && id >= 0 -> {
                 // 服务端发起的请求
                 val params = message.optJSONObject(paramsKey)
@@ -198,7 +250,7 @@ class JsonRpcConnection(
                 val deferred = pending.remove(id)
                 if (message.has("error")) {
                     val error = message.optJSONObject("error")
-                    onLog?.invoke("请求失败：${error?.optString("message")}")
+                    onLog?.invoke("请求失败（${message.optString(commandKey, method)}）：${error?.optString("message")}")
                     deferred?.complete(null)
                 } else {
                     deferred?.complete(message.opt(resultKey))
