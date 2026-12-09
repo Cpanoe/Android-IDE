@@ -1,0 +1,30 @@
+# Gradle
+.gradle/
+build/
+*/build/
+**/build/
+local.properties
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# Android
+*.apk
+*.aab
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 本地构建日志
+*.log
+
+# 本地临时文件（截图、探针产物、下载缓存）
+.tmp/
+.tmp-*
+*.orig
+
+# 工具链产物（体积大，不进仓库，由 tools/fetch-toolchains.ps1 拉取）
+app/src/main/assets/toolchain/
+toolchain/out/
