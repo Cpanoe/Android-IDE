@@ -1,0 +1,150 @@
+name: Build toolchain
+
+# 用 termux-packages 的构建镜像，把包名改成 com.cpanoe.androidide 后编译，
+# 这样产出的二进制里写死的前缀就是 /data/data/com.cpanoe.androidide/files/usr。
+#
+# 触发方式：
+#   1. 修改 ci/build-packages.txt 并推送到 main
+#   2. 手动 workflow_dispatch（packages 输入优先）
+#
+# 产物：GitHub Release `toolchain` 下的 prefix-<slug>.tar.gz + manifest-<slug>.json
+# 本地用 tools/fetch-toolchain.ps1 下载。
+
+on:
+  workflow_dispatch:
+    inputs:
+      packages:
+        description: '要编译的包（空格分隔，留空则读 ci/build-packages.txt）'
+        required: false
+        default: ''
+  push:
+    branches: [main]
+    paths:
+      - 'ci/**'
+      - '.github/workflows/toolchain.yml'
+
+permissions:
+  contents: write
+
+env:
+  TERMUX_PACKAGES_COMMIT: c1fc84723d9581bf3ca942b7f67c0be68d332d8c
+  APP_PACKAGE_NAME: com.cpanoe.androidide
+  APP_PREFIX: /data/data/com.cpanoe.androidide/files/usr
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 释放磁盘空间
+        run: |
+          set -x
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo apt-get purge -y 'dotnet-*' 'llvm-*' 'mysql-*' 2>/dev/null || true
+          sudo apt-get autoremove -y 2>/dev/null || true
+          docker image prune -af || true
+          df -h /
+
+      - name: 读取要编译的包
+        id: pkgs
+        run: |
+          if [ -n "${{ inputs.packages }}" ]; then
+            list="${{ inputs.packages }}"
+          else
+            list=$(grep -v '^\s*#' ci/build-packages.txt | grep -v '^\s*$' | tr '\n' ' ')
+          fi
+          list=$(echo "$list" | xargs)
+          if [ -z "$list" ]; then echo "包列表为空"; exit 1; fi
+          slug=$(echo "$list" | tr ' ' '-')
+          echo "list=$list" >> "$GITHUB_OUTPUT"
+          echo "slug=$slug" >> "$GITHUB_OUTPUT"
+          echo "PACKAGE_LIST=$list" >> "$GITHUB_ENV"
+          echo "PACKAGE_SLUG=$slug" >> "$GITHUB_ENV"
+          echo "准备编译: $list"
+
+      - name: 克隆 termux-packages 并改写前缀
+        run: |
+          set -eux
+          mkdir -p termux-packages
+          cd termux-packages
+          git init -q
+          git remote add origin https://github.com/termux/termux-packages.git
+          git fetch -q --depth 1 origin "$TERMUX_PACKAGES_COMMIT"
+          git checkout -q FETCH_HEAD
+          # 只改这一行就够：DATA_DIR / ROOTFS / PREFIX 全部由它派生
+          sed -i "s|^TERMUX_APP__PACKAGE_NAME=\"com.termux\"$|TERMUX_APP__PACKAGE_NAME=\"${APP_PACKAGE_NAME}\"|" scripts/properties.sh
+          grep -n 'TERMUX_APP__PACKAGE_NAME=' scripts/properties.sh | head -5
+          bash -c 'set -e; . scripts/properties.sh; echo "DERIVED PREFIX=$TERMUX__PREFIX"; echo "DERIVED DATA=$TERMUX_APP__DATA_DIR"'
+          test "$(bash -c ". scripts/properties.sh; echo \$TERMUX__PREFIX")" = "$APP_PREFIX"
+
+      - name: 编译
+        run: |
+          set -eux
+          cd termux-packages
+          CI=true ./scripts/run-docker.sh ./build-package.sh -a aarch64 -C $PACKAGE_LIST
+          ls -la output || true
+
+      - name: 打包成 prefix.tar.gz
+        run: |
+          set -eux
+          mkdir -p stage out
+          shopt -s nullglob
+          debs=(termux-packages/output/*.deb)
+          if [ ${#debs[@]} -eq 0 ]; then echo "没有产出 deb"; exit 1; fi
+          for d in "${debs[@]}"; do
+            echo "== $d"
+            dpkg-deb -x "$d" stage
+          done
+          # Termux 的 deb 里是绝对前缀路径，把最后两级 files/usr 之后的目录当成 usr/
+          root="stage/data/data/${APP_PACKAGE_NAME}/files"
+          if [ ! -d "$root/usr" ]; then echo "解包目录不符合预期: $root"; find stage -maxdepth 6 -type d | head -50; exit 1; fi
+          # 去掉 man/doc 等无用内容，控制体积
+          rm -rf "$root/usr/share/man" "$root/usr/share/doc" "$root/usr/share/info" "$root/usr/share/terminfo" 2>/dev/null || true
+          tar -czf "out/prefix-${PACKAGE_SLUG}.tar.gz" -C "$root" usr
+          size=$(stat -c %s "out/prefix-${PACKAGE_SLUG}.tar.gz")
+          sha=$(sha256sum "out/prefix-${PACKAGE_SLUG}.tar.gz" | cut -d' ' -f1)
+          python3 - "$PACKAGE_SLUG" "$size" "$sha" <<'PY'
+          import json, os, sys, datetime
+          slug, size, sha = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+          manifest = {
+              "format": 1,
+              "packages": os.environ["PACKAGE_LIST"],
+              "termuxPackagesCommit": os.environ["TERMUX_PACKAGES_COMMIT"],
+              "appPackageName": os.environ["APP_PACKAGE_NAME"],
+              "prefix": os.environ["APP_PREFIX"],
+              "asset": f"prefix-{slug}.tar.gz",
+              "sizeBytes": size,
+              "sha256": sha,
+              "builtAt": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "buildRun": os.environ["GITHUB_RUN_ID"],
+          }
+          with open(f"out/manifest-{slug}.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+              f.write("\n")
+          PY
+          ls -la out
+          cat "out/manifest-${PACKAGE_SLUG}.json"
+
+      - name: 上传到 Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eux
+          gh release view toolchain --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create toolchain --repo "$GITHUB_REPOSITORY" \
+              --title "Bundled toolchain" \
+              --notes "termux-packages 针对 com.cpanoe.androidide 前缀重编的工具链产物，供 APK 打包使用。"
+          gh release upload toolchain out/*.tar.gz out/manifest-*.json --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: 失败时也保留日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs
+          path: |
+            termux-packages/output/*.log
+          if-no-files-found: ignore
+          retention-days: 7
