@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 完全离线：不声明 INTERNET 权限 -->
+    <!--
+        唯一的联网用途：在「工具链」页下载编译好的 usr 包（GitHub Release）。
+        不下载时整个 IDE 完全离线可用；也可以把 tar.gz 放进 filesDir/toolchain-import 离线导入。
+    -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:name=".AndroidIdeApp"
         android:allowBackup="false"

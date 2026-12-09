@@ -15,10 +15,13 @@ import com.cpanoe.androidide.feature.project.ProjectScreen
 import com.cpanoe.androidide.probe.RuntimeProbe
 import com.cpanoe.androidide.probe.RuntimeProbeScreen
 import com.cpanoe.androidide.probe.RuntimeProbeViewModel
+import com.cpanoe.androidide.feature.toolchain.ToolchainScreen
+import com.cpanoe.androidide.feature.toolchain.ToolchainViewModel
 
 private const val ROUTE_PROJECTS = "projects"
 private const val ROUTE_PROJECT = "project/{projectId}"
 private const val ROUTE_PROBE = "probe"
+private const val ROUTE_TOOLCHAIN = "toolchain"
 
 @Composable
 fun AndroidIdeNavHost(container: AppContainer) {
@@ -35,6 +38,7 @@ fun AndroidIdeNavHost(container: AppContainer) {
                     navController.navigate("project/${project.id}")
                 },
                 onOpenProbe = { navController.navigate(ROUTE_PROBE) },
+                onOpenToolchain = { navController.navigate(ROUTE_TOOLCHAIN) },
             )
         }
 
@@ -62,6 +66,16 @@ fun AndroidIdeNavHost(container: AppContainer) {
                 factory = RuntimeProbeViewModel.factory(probe),
             )
             RuntimeProbeScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(ROUTE_TOOLCHAIN) {
+            val viewModel: ToolchainViewModel = viewModel(
+                factory = ToolchainViewModel.factory(container.toolchainInstaller, container.toolchainPaths),
+            )
+            ToolchainScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
             )

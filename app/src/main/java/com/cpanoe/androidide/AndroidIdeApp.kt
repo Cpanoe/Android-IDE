@@ -4,6 +4,7 @@ import android.app.Application
 import com.cpanoe.androidide.data.ProjectRepository
 import com.cpanoe.androidide.data.ToolchainPaths
 import com.cpanoe.androidide.feature.run.RunController
+import com.cpanoe.androidide.feature.toolchain.ToolchainInstaller
 import java.io.File
 
 /**
@@ -25,6 +26,11 @@ class AppContainer(val application: Application) {
     /** 运行窗口的状态放在容器里，切页面回来输出还在。 */
     val runController: RunController by lazy {
         RunController(projectRepository, toolchainPaths)
+    }
+
+    /** 用于在「工具链」页把 usr 包装进 filesDir/usr。 */
+    val toolchainInstaller: ToolchainInstaller by lazy {
+        ToolchainInstaller(application, toolchainPaths)
     }
 }
 

@@ -67,6 +67,7 @@ fun ProjectListScreen(
     viewModel: ProjectListViewModel,
     onOpenProject: (Project) -> Unit,
     onOpenProbe: () -> Unit = {},
+    onOpenToolchain: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -112,6 +113,9 @@ fun ProjectListScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                TextButton(onClick = onOpenToolchain) {
+                    Text("工具链", fontSize = 12.sp, color = IdeaColors.TextDim)
+                }
                 TextButton(onClick = onOpenProbe) {
                     Text("自检", fontSize = 12.sp, color = IdeaColors.TextDim)
                 }
