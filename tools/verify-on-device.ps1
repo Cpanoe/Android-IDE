@@ -31,7 +31,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$adb = 'D:\Android\sdk\platform-tools\adb.exe'
+$adb = 'D:\Develop\Android\sdk\platform-tools\adb.exe'
 if ($env:ANDROID_HOME) {
     $candidate = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
     if (Test-Path $candidate) { $adb = $candidate }

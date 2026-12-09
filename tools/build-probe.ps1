@@ -1,4 +1,4 @@
-﻿# 用 NDK 工具链把 tools/hello-probe.c 交叉编译成 arm64 可执行文件，
+# 用 NDK 工具链把 tools/hello-probe.c 交叉编译成 arm64 可执行文件，
 # 输出到 app/src/main/assets/probe/hello（会被打进 APK 的 assets）。
 #
 # 为什么不用 -static：实测 Android 12 的 bionic 拒绝加载静态 PIE 程序，
@@ -8,7 +8,7 @@
 # 用法：powershell -ExecutionPolicy Bypass -File tools\build-probe.ps1
 param(
     [string]$NdkVersion = "27.2.12479018",
-    [string]$SdkDir = "D:\Android\sdk"
+    [string]$SdkDir = "D:\Develop\Android\sdk"
 )
 
 $ErrorActionPreference = "Stop"

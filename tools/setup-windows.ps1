@@ -1,13 +1,13 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
   一次性准备 Windows 开发环境（可重复执行，已存在则跳过）。
-  - JDK 21 (Temurin)  -> D:\Android\jdk21      （AGP/Gradle 需要 17~21，本机系统 JDK 是 26，Gradle 不支持）
-  - Android SDK       -> D:\Android\sdk
+  - JDK 21 (Temurin)  -> D:\Develop\Android\jdk21      （AGP/Gradle 需要 17~21，本机系统 JDK 是 26，Gradle 不支持）
+  - Android SDK       -> D:\Develop\Android\sdk
       cmdline-tools / platform-tools / platforms;android-35 / build-tools / ndk / cmake
   用法:  powershell -ExecutionPolicy Bypass -File tools\setup-windows.ps1
 #>
 param(
-    [string]$Root = 'D:\Android'
+    [string]$Root = 'D:\Develop\Android'
 )
 
 # 注意：不能设成 Stop。curl/sdkmanager 往 stderr 打进度信息，PS 5.1 会把它当成

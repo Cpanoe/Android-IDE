@@ -29,7 +29,7 @@
 # 也可以指定：.\tools\fetch-toolchains.ps1 -OutDir D:\ide-toolchains -Components python,llvm
 
 # 2) 打进 APK
-$env:JAVA_HOME='D:\Android\jdk21'; $env:ANDROID_HOME='D:\Android\sdk'
+$env:JAVA_HOME='D:\Develop\Android\jdk21'; $env:ANDROID_HOME='D:\Develop\Android\sdk'
 .\gradlew.bat :app:assembleDebug -PbundledToolchain=".tmp\toolchains"
 
 # 3) 确认 assets 真的进去了

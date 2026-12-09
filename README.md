@@ -87,8 +87,8 @@ APK 内条目是 `assets/toolchain/prefix-python.targz`（38.2 MB，未被解压
 ## 构建
 
 ```powershell
-$env:JAVA_HOME='D:\Android\jdk21'
-$env:ANDROID_HOME='D:\Android\sdk'
+$env:JAVA_HOME='D:\Develop\Android\jdk21'
+$env:ANDROID_HOME='D:\Develop\Android\sdk'
 .\gradlew.bat :app:assembleDebug
 ```
 
