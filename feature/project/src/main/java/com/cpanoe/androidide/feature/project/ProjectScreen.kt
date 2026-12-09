@@ -101,6 +101,7 @@ fun ProjectScreen(
     var treeDialog by remember { mutableStateOf<TreeDialog?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var findVisible by remember { mutableStateOf(false) }
+    var settingsVisible by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -157,6 +158,10 @@ fun ProjectScreen(
                 onExport = {
                     showMenu = false
                     exportLauncher.launch("${viewModel.projectName()}.zip")
+                },
+                onOpenSettings = {
+                    showMenu = false
+                    settingsVisible = true
                 },
             )
 
@@ -275,6 +280,76 @@ fun ProjectScreen(
 
         null -> Unit
     }
+
+    if (settingsVisible) {
+        RunSettingsDialog(
+            project = state.project,
+            onDismiss = { settingsVisible = false },
+            onConfirm = { entryFile, runArgs ->
+                viewModel.updateSettings(entryFile, runArgs)
+                settingsVisible = false
+            },
+        )
+    }
+}
+
+/** 运行配置：入口文件 + 命令行参数（IDEA 的 Run Configuration 简化版）。 */
+@Composable
+private fun RunSettingsDialog(
+    project: Project?,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit,
+) {
+    var entryFile by remember(project) { mutableStateOf(project?.entryFile.orEmpty()) }
+    var runArgs by remember(project) { mutableStateOf(project?.runArgs.orEmpty()) }
+    val defaultEntry = project?.language?.sourceFileName ?: "Main.java"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = IdeaColors.Panel,
+        title = { Text("运行配置", color = IdeaColors.Text, fontSize = 15.sp) },
+        text = {
+            Column {
+                Text(
+                    "入口文件（留空使用 $defaultEntry）",
+                    color = IdeaColors.TextDim,
+                    fontSize = 11.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = entryFile,
+                    onValueChange = { entryFile = it },
+                    singleLine = true,
+                    placeholder = { Text(defaultEntry, fontSize = 12.sp, color = IdeaColors.TextDim) },
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = IdeaColors.Text,
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Text("命令行参数（用空格分隔）", color = IdeaColors.TextDim, fontSize = 11.sp)
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = runArgs,
+                    onValueChange = { runArgs = it },
+                    singleLine = true,
+                    placeholder = { Text("例如：--name demo -v", fontSize = 12.sp, color = IdeaColors.TextDim) },
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = IdeaColors.Text,
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(entryFile, runArgs) }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 @Composable
@@ -293,6 +368,7 @@ private fun ProjectToolbar(
     onMenuClick: () -> Unit,
     onDismissMenu: () -> Unit,
     onExport: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -348,6 +424,10 @@ private fun ProjectToolbar(
                 onDismissRequest = onDismissMenu,
                 containerColor = IdeaColors.Panel,
             ) {
+                DropdownMenuItem(
+                    text = { Text("运行配置…", color = IdeaColors.Text, fontSize = 13.sp) },
+                    onClick = onOpenSettings,
+                )
                 DropdownMenuItem(
                     text = { Text("导出项目为 zip", color = IdeaColors.Text, fontSize = 13.sp) },
                     onClick = onExport,

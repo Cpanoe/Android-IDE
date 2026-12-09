@@ -71,9 +71,9 @@ object RunPlan {
             env = env,
             workDir = projectDir,
         )
-        val mainClass = project.language.sourceFileName.substringBeforeLast('.')
+        val mainClass = entryName(project)
         val run = ProcessRunner.Spec(
-            command = listOf(java, "-cp", classesDir.absolutePath, mainClass),
+            command = listOf(java, "-cp", classesDir.absolutePath, mainClass) + runArgs(project),
             env = env,
             workDir = projectDir,
         )
@@ -114,7 +114,7 @@ object RunPlan {
             workDir = projectDir,
         )
         val run = ProcessRunner.Spec(
-            command = listOf(binary),
+            command = listOf(binary) + runArgs(project),
             env = env,
             workDir = projectDir,
         )
@@ -137,14 +137,14 @@ object RunPlan {
         val python = File(paths.binDir, "python3").let {
             if (it.exists()) it else File(paths.binDir, "python")
         }.absolutePath
-        val entry = File(projectDir, project.language.sourceFileName)
+        val entry = File(projectDir, project.entryFile ?: project.language.sourceFileName)
         if (!entry.exists()) {
             val candidates = collectSources(projectDir, setOf("py"))
             if (candidates.isEmpty()) return Plan(error = "项目里没有 .py 文件")
             return Plan(
                 commands = listOf(
                     Command("运行 ${candidates.first().name}", ProcessRunner.Spec(
-                        command = listOf(python, candidates.first().absolutePath),
+                        command = listOf(python, candidates.first().absolutePath) + runArgs(project),
                         env = env,
                         workDir = projectDir,
                     )),
@@ -154,13 +154,23 @@ object RunPlan {
         return Plan(
             commands = listOf(
                 Command("运行 ${entry.name}", ProcessRunner.Spec(
-                    command = listOf(python, entry.absolutePath),
+                    command = listOf(python, entry.absolutePath) + runArgs(project),
                     env = env,
                     workDir = projectDir,
                 )),
             ),
         )
     }
+
+    /** Java 的入口类名：入口文件去掉扩展名；默认 Main。 */
+    private fun entryName(project: Project): String {
+        val file = project.entryFile?.substringAfterLast('/') ?: project.language.sourceFileName
+        return file.substringBeforeLast('.')
+    }
+
+    /** 运行参数：暂按空白切分（不支持引号转义，够用且不会静默出错）。 */
+    private fun runArgs(project: Project): List<String> =
+        project.runArgs.split(Regex("\\s+")).filter { it.isNotBlank() }
 
     private fun missing(tool: String, paths: ToolchainPaths): String = buildString {
         append("工具链未就绪：缺少 ").append(tool).append("。\n")

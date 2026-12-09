@@ -35,6 +35,8 @@ class ProjectRepository(private val projectsRoot: File) {
                             name = obj.getString("name"),
                             language = ProjectLanguage.fromId(obj.optString("language")),
                             createdAt = obj.optLong("createdAt"),
+                            entryFile = obj.optString("entryFile").takeIf { it.isNotBlank() },
+                            runArgs = obj.optString("runArgs"),
                         )
                     )
                 }
@@ -74,6 +76,13 @@ class ProjectRepository(private val projectsRoot: File) {
     fun projectDir(id: String): File = File(projectsRoot, id)
 
     fun findProject(id: String): Project? = listProjects().firstOrNull { it.id == id }
+
+    /** 更新项目设置（入口文件、运行参数等），返回更新后的项目。 */
+    fun updateProject(project: Project): Project {
+        val projects = listProjects().map { if (it.id == project.id) project else it }
+        saveProjects(projects)
+        return project
+    }
 
     /** 列出项目内的全部文件与目录；目录在前，同类按名称排序。 */
     fun listEntries(id: String): List<ProjectEntry> {
@@ -292,6 +301,8 @@ class ProjectRepository(private val projectsRoot: File) {
                     .put("name", project.name)
                     .put("language", project.language.id)
                     .put("createdAt", project.createdAt)
+                    .put("entryFile", project.entryFile ?: "")
+                    .put("runArgs", project.runArgs)
             )
         }
         val tmp = File(projectsRoot, "index.json.tmp")

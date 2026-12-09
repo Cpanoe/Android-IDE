@@ -259,6 +259,22 @@ class ProjectFilesViewModel(
 
     fun projectName(): String = _state.value.project?.name ?: "project"
 
+    /** 保存项目设置：入口文件（留空用语言默认值）与运行参数。 */
+    fun updateSettings(entryFile: String, runArgs: String) {
+        val project = _state.value.project ?: return
+        val updated = project.copy(
+            entryFile = entryFile.trim().ifBlank { null },
+            runArgs = runArgs.trim(),
+        )
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.updateProject(updated) } }
+                .onSuccess { saved ->
+                    _state.update { it.copy(project = saved, errorMessage = null) }
+                }
+                .onFailure { showError(it, "保存项目设置失败") }
+        }
+    }
+
     private fun joinPath(parentDir: String?, name: String): String {
         val trimmed = name.trim().replace('\\', '/').trim('/')
         return if (parentDir.isNullOrEmpty()) trimmed else "$parentDir/$trimmed"
