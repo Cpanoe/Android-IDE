@@ -255,4 +255,86 @@ class RunPlanTest {
         val compile = plan.commands[0].spec.command
         assertTrue(compile.none { it.endsWith("generated.c") })
     }
+
+    @Test
+    fun `Java 源文件带 package 时主类名要带你包名`() {
+        val root = temp.newFolder("pkg")
+        File(root, "Main.java").writeText(
+            """
+            package com.example.app;
+
+            public class Main {
+                public static void main(String[] args) {
+                    System.out.println("hi");
+                }
+            }
+            """.trimIndent(),
+        )
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.JAVA),
+            root,
+            paths,
+            ToolchainStatus(javac = true, java = true),
+        )
+
+        val run = plan.commands[1].spec.command
+        // 不带包名时 java 会报「找不到或无法加载主类 Main」
+        assertEquals("com.example.app.Main", run[run.size - 1])
+        assertTrue(plan.commands[1].label.contains("com.example.app.Main"))
+    }
+
+    @Test
+    fun `Java package 有多级、且注释里的 package 不算数`() {
+        val root = temp.newFolder("pkg2")
+        File(root, "Main.java").writeText(
+            """
+            // package fake.name;  <- 这是注释，不能被当成声明
+            /* package also.fake; */
+            package a.b.c;
+
+            public class Main {}
+            """.trimIndent(),
+        )
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.JAVA),
+            root,
+            paths,
+            ToolchainStatus(javac = true, java = true),
+        )
+
+        assertEquals("a.b.c.Main", plan.commands[1].spec.command.last())
+    }
+
+    @Test
+    fun `Java 没有 package 声明时保持简单类名`() {
+        val root = temp.newFolder("nopkg")
+        File(root, "Main.java").writeText("public class Main {}\n")
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.JAVA),
+            root,
+            paths,
+            ToolchainStatus(javac = true, java = true),
+        )
+
+        assertEquals("Main", plan.commands[1].spec.command.last())
+    }
+
+    @Test
+    fun `Java 没指定入口时优先 Main_java`() {
+        val root = temp.newFolder("pick")
+        File(root, "App.java").writeText("public class App {}\n")
+        File(root, "Main.java").writeText("public class Main {}\n")
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.JAVA),
+            root,
+            paths,
+            ToolchainStatus(javac = true, java = true),
+        )
+
+        assertEquals("Main", plan.commands[1].spec.command.last())
+    }
 }

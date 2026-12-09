@@ -71,7 +71,7 @@ object RunPlan {
             env = env,
             workDir = projectDir,
         )
-        val mainClass = entryName(project)
+        val mainClass = entryName(project, projectDir)
         val run = ProcessRunner.Spec(
             command = listOf(java, "-cp", classesDir.absolutePath, mainClass) + runArgs(project),
             env = env,
@@ -162,10 +162,32 @@ object RunPlan {
         )
     }
 
-    /** Java 的入口类名：入口文件去掉扩展名；默认 Main。 */
-    private fun entryName(project: Project): String {
-        val file = project.entryFile?.substringAfterLast('/') ?: project.language.sourceFileName
-        return file.substringBeforeLast('.')
+    /**
+     * Java 的入口类名。
+     *
+     * 默认是「入口文件去掉扩展名」，但如果源文件里写了 `package foo.bar;`，
+     * `java -cp classes Main` 会报 `找不到或无法加载主类`——必须带上包名。
+     * 这里直接读入口文件里的 package 声明，不引入任何解析器。
+     */
+    private fun entryName(project: Project, projectDir: File): String {
+        val relative = project.entryFile?.takeIf { it.isNotBlank() }
+            ?: findJavaEntryFile(projectDir)
+            ?: project.language.sourceFileName
+        val simpleName = relative.substringAfterLast('/').substringBeforeLast('.')
+        val source = runCatching { File(projectDir, relative).readText() }.getOrNull()
+        val packageName = source?.let { PACKAGE_REGEX.find(it)?.groupValues?.get(1) }
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+        return if (packageName == null) simpleName else "$packageName.$simpleName"
+    }
+
+    /** 没有指定入口时，优先 Main.java，否则取第一个 .java。 */
+    private fun findJavaEntryFile(projectDir: File): String? {
+        val sources = collectSources(projectDir, setOf("java"))
+        val main = sources.firstOrNull { it.name == "Main.java" }
+        return (main ?: sources.firstOrNull())?.let {
+            it.relativeTo(projectDir).invariantSeparatorsPath
+        }
     }
 
     /** 运行参数：暂按空白切分（不支持引号转义，够用且不会静默出错）。 */
@@ -190,4 +212,7 @@ object RunPlan {
             .toList()
 
     private const val BUILD_DIR = "build"
+
+    /** 匹配源文件里的 `package foo.bar;`（允许前导空白与注释行）。 */
+    private val PACKAGE_REGEX = Regex("(?m)^\\s*package\\s+([A-Za-z_][\\w.]*)\\s*;")
 }
