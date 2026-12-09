@@ -49,6 +49,29 @@ kotlin {
     }
 }
 
+/**
+ * 可选：把工具链归档打进 APK 的 assets/toolchain/，做到「单 APK、装完就能离线编译」。
+ *
+ * 用法：
+ * ```
+ * .\gradlew.bat :app:assembleDebug -PbundledToolchain=D:\path\to\archives
+ * ```
+ * 目录里放 `prefix-python.tar.gz` / `prefix-java.tar.gz` / `prefix-llvm.tar.gz` 即可；
+ * 不加这个参数时 APK 里不带工具链（约 15 MB），首次使用从 Release 下载或离线导入。
+ *
+ * 注意：带上 LLVM（420 MB）和 JDK 之后 APK 会有 600 MB+，超过一些分发渠道的限制，
+ * 所以这是个显式开关，不是默认行为。
+ */
+val bundledToolchainDir: String? = providers.gradleProperty("bundledToolchain").orNull
+if (!bundledToolchainDir.isNullOrBlank()) {
+    val copyBundledToolchain = tasks.register<Copy>("copyBundledToolchain") {
+        from(bundledToolchainDir)
+        include("prefix-*.tar.gz", "manifest-*.json")
+        into(layout.projectDirectory.dir("src/main/assets/toolchain"))
+    }
+    tasks.named("preBuild") { dependsOn(copyBundledToolchain) }
+}
+
 dependencies {
     implementation(project(":core:data"))
     implementation(project(":core:process"))

@@ -27,8 +27,35 @@ class ToolchainInstaller(
 
     private val cacheDir = File(context.cacheDir, "toolchain").apply { mkdirs() }
 
+    private val appContext = context.applicationContext
+
     /** 离线安装时把 tar.gz 放这里。 */
     val importDir = File(context.filesDir, "toolchain-import").apply { mkdirs() }
+
+    /**
+     * APK 里是否内置了这个组件（`assets/toolchain/prefix-*.tar.gz`）。
+     *
+     * 这是「单 APK、开箱离线可用」的入口：构建时把 tar.gz 放进 assets，用户点安装就不再联网。
+     * 现在默认不打包（JDK/LLVM 加起来 600 MB+），构建时可用
+     * `-PbundledToolchain=<目录>` 把归档复制进 assets。
+     */
+    fun bundledAsset(component: ToolchainComponent): String? {
+        val path = "toolchain/${component.assetName}"
+        return runCatching { appContext.assets.open(path).close() }.map { path }.getOrNull()
+    }
+
+    /** 从 APK 的 assets 里安装（不联网、不校验 sha256，因为是打包时自己放进去的）。 */
+    suspend fun installFromAssets(
+        component: ToolchainComponent,
+        onProgress: (Progress) -> Unit = {},
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val path = bundledAsset(component) ?: error("APK 里没有内置 ${component.assetName}")
+            onProgress(Progress("安装内置工具链：${component.assetName}", 0.1f))
+            appContext.assets.open(path).use { input -> extractWithProgress(input, onProgress) }
+            onProgress(Progress("安装完成", 1f))
+        }
+    }
 
     data class Progress(val message: String, val fraction: Float = -1f)
 

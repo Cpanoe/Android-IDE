@@ -65,11 +65,23 @@ class ToolchainViewModel(
         if (_state.value.components.any { it.busy }) return
         updateComponent(component) { it.copy(busy = true, message = "准备中…", fraction = -1f) }
         viewModelScope.launch {
-            installer.downloadAndInstall(component) { progress ->
-                updateComponent(component) {
-                    it.copy(message = progress.message, fraction = progress.fraction)
+            // APK 里带了这份工具链就优先用内置的，完全不需要网络（单 APK 分发路径）。
+            val bundled = installer.bundledAsset(component)
+            val result = if (bundled != null) {
+                appendLog("${component.displayName}：使用 APK 内置工具链 $bundled")
+                installer.installFromAssets(component) { progress ->
+                    updateComponent(component) {
+                        it.copy(message = progress.message, fraction = progress.fraction)
+                    }
                 }
-            }.onSuccess {
+            } else {
+                installer.downloadAndInstall(component) { progress ->
+                    updateComponent(component) {
+                        it.copy(message = progress.message, fraction = progress.fraction)
+                    }
+                }
+            }
+            result.onSuccess {
                 appendLog("${component.displayName} 安装完成")
                 updateComponent(component) {
                     it.copy(busy = false, installed = component.isInstalled(paths), message = "已安装", fraction = 1f)

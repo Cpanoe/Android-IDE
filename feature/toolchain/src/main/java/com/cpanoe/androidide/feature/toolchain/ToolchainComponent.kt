@@ -17,16 +17,19 @@ enum class ToolchainComponent(
 ) {
     PYTHON("python", "Python 3", "prefix-python.tar.gz", "manifest-python.json"),
     JAVA("java", "OpenJDK 21", "prefix-java.tar.gz", "manifest-java.json"),
+    LLVM("llvm", "Clang / LLDB (C/C++)", "prefix-llvm.tar.gz", "manifest-llvm.json"),
     ;
 
     fun isInstalled(paths: ToolchainPaths): Boolean = when (this) {
         PYTHON -> File(paths.binDir, "python3").let { it.exists() && it.canExecute() }
         JAVA -> File(File(paths.javaHomeDir, "bin"), "javac").let { it.exists() && it.canExecute() }
+        LLVM -> File(paths.binDir, "clang").let { it.exists() && it.canExecute() }
     }
 
     /** 安装后在 app 里用来验证的入口。 */
     fun entryPoint(paths: ToolchainPaths): String = when (this) {
         PYTHON -> File(paths.binDir, "python3").absolutePath
         JAVA -> File(File(paths.javaHomeDir, "bin"), "javac").absolutePath
+        LLVM -> File(paths.binDir, "clang").absolutePath
     }
 }

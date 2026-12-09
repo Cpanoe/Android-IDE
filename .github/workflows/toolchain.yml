@@ -26,6 +26,12 @@ on:
 permissions:
   contents: write
 
+# 每次推送都会跑三组几十万秒级的编译。不加并发控制的话，连续推送会同时占着多个 runner，
+# 互相抢 CPU，结果反而更慢；新的推送一来就取消旧的，只保留最新一轮。
+concurrency:
+  group: toolchain-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   TERMUX_PACKAGES_COMMIT: c1fc84723d9581bf3ca942b7f67c0be68d332d8c
   APP_PACKAGE_NAME: com.cpanoe.androidide
@@ -48,10 +54,10 @@ jobs:
           # Java：x11/cups 这类仅用于编译 JVM 图形/打印模块的头文件依赖直接装预编译包（-i）
           - group: java
             install_deps: "true"
-            # pulseaudio 是 alsa-plugins（openjdk 的构建依赖）的依赖，而它需要 libsndfile。
-            # 只写 openjdk-21 时，间接依赖 libsndfile 没有被构建，meson 会报
-            # `Dependency "sndfile" not found`；显式列出这两个包让依赖链完整解析。
-            packages: libsndfile pulseaudio openjdk-21
+            # 只编 openjdk-21 本身。它的运行期依赖 alsa-plugins 会拖进 pulseaudio → libsndfile，
+            # 而 pulseaudio 的 meson 在交叉编译环境里解析不到 sndfile（见下面改写 recipe 的步骤），
+            # 整组会失败；我们把 alsa-plugins 从运行期依赖里去掉（IDE 不需要 JVM 的音频输出）。
+            packages: openjdk-21
           # C/C++：clang/clangd/lld/lldb 全部由 termux 的 libllvm 配方产出（LLVM 21.1.8，
           # 内置 target 为 aarch64，clangd 在 clang-tools-extra 里，LLDB_ENABLE_PYTHON=ON）。
           # 依赖（libc++ / libffi / libxml2 / ncurses / zlib / zstd）用预编译包，编译时间已经很长。
@@ -102,6 +108,23 @@ jobs:
           cp "$GITHUB_WORKSPACE"/ci/sources/*.tar.gz ci-sources/
           sed -i "s|^TERMUX_PKG_SRCURL=https://thrysoee.dk/editline/|TERMUX_PKG_SRCURL=file:///home/builder/termux-packages/ci-sources/|" packages/libedit/build.sh
           grep -n 'TERMUX_PKG_SRCURL' packages/libedit/build.sh
+          # openjdk-21 的运行期依赖里有 alsa-plugins（JVM 声音输出），它会拖进 pulseaudio → libsndfile；
+          # pulseaudio 的 meson 在交叉编译环境里找不到 sndfile（依赖链解析问题），整组构建因此失败。
+          # 这个 IDE 跑的是控制台 Java 程序，不需要 JVM 的音频输出，所以只把 alsa-plugins 从运行期依赖里去掉；
+          # 构建期依赖里的 alsa-lib 保持不动（编译 java.desktop 需要头文件）。
+          python3 - <<'PY'
+          import pathlib, re, sys
+          path = pathlib.Path('packages/openjdk-21/build.sh')
+          text = path.read_text()
+          match = re.search(r'TERMUX_PKG_DEPENDS="([^"]*)"', text)
+          if not match:
+              sys.exit('TERMUX_PKG_DEPENDS not found in openjdk-21/build.sh')
+          deps = [d.strip() for d in match.group(1).split(',') if d.strip() and d.strip() != 'alsa-plugins']
+          new_line = 'TERMUX_PKG_DEPENDS="' + ', '.join(deps) + '"'
+          path.write_text(text[:match.start()] + new_line + text[match.end():])
+          print('patched:', new_line)
+          PY
+          grep -n '^TERMUX_PKG_DEPENDS=' packages/openjdk-21/build.sh
 
       - name: 编译
         run: |
