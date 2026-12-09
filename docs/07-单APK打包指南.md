@@ -107,3 +107,12 @@ tar -tzf app\build\outputs\apk\debug\app-debug.apk | Select-String 'assets/toolc
 
 1. `ToolchainPaths.javaHomeDir` 原来是 `val`（构造时算一次）→ 后装的 JDK 永远识别不到。改成 `get()` 每次探测。
 2. 归档里不含 `usr/tmp`，重装后 clang 报 `unable to make temporary file: No such file or directory`。现在安装完成后、以及每次运行/LSP/DAP 启动前都会 `ensureDirectories()`。
+## 让 LSP / DAP 也随包分发：`python-pylsp` 配方
+
+Python 的智能提示与调试分别依赖 `python-lsp-server` 和 `debugpy`，它们不是 termux 官方包，早期只能在设备上手工 `pip install`（还卡在 cp314 没有 ujson 轮子）。现在改成 **在 CI 里把它们装进 python 前缀**：
+
+- 配方：`ci/recipes/python-pylsp/build.sh`（`TERMUX_PKG_DEPENDS="python"`，`termux_step_make_install` 里用 python 自带的 ensurepip wheel 调 pip 安装 `python-lsp-server debugpy`，`ujson`/`debugpy` 的 C 扩展用构建环境的 clang 现场编译）。
+- workflow：`ci/recipes/*` 会被复制进 `termux-packages/packages/`，python 组的包列表在 `python` 之后追加 `python-pylsp`。
+- 这样 `prefix-python.tar.gz` 里就自带 `usr/bin/pylsp`、`usr/bin/debugpy` 和它们的依赖，装好 python 工具链即可用 LSP/DAP，不需要联网、不需要设备上有编译器。
+
+> 状态：配方已提交（`ci(python): python-pylsp ...`），等待 CI 跑通后把新的 python 归档重新打进 APK 复验。
