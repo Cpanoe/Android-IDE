@@ -71,3 +71,13 @@ tar -tzf app\build\outputs\apk\debug\app-debug.apk | Select-String 'assets/toolc
 - `jdtls`（Eclipse JDT Language Server）与 `pylsp` / `debugpy` 还没打进任何一组，
   所以 LSP/DAP 的真实语言服务器仍缺失（代码链路已用假服务器验证）。
 - 单 APK 的「release 签名 + 版本号」还没做，目前只产出 debug APK。
+
+### 附：归档体积（2026-12-10 更新）
+
+| 归档 | 解压后 | 压缩包 |
+| --- | --- | --- |
+| `prefix-python.tar.gz` | ~120 MB | 36.46 MB |
+| `prefix-java.tar.gz` | ~700 MB | 272.46 MB |
+| `prefix-llvm.tar.gz` | ~1.2 GB | 419.92 MB |
+
+三个都打进 APK 时，APK 约 **730 MB**，解压后约 **2 GB**（设备建议留 3 GB 以上）。也可以只带 python + llvm（约 460 MB），Java 单独按需下载。
