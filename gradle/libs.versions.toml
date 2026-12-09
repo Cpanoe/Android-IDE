@@ -27,6 +27,8 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 
 # 单元测试：RunPlan 这类纯逻辑（不碰 Android API）可以在 JVM 上直接跑，不需要模拟器。
 junit = { group = "junit", name = "junit", version.ref = "junit" }
+# 单元测试里的 org.json 真实现：android.jar 里的 org.json 只是空壳，测试时会抛异常。
+json-jvm = { group = "org.json", name = "json", version = "20250107" }
 
 # Sora Editor：代码编辑器内核（文本模型、行号、缩进、括号匹配、折叠、选择）。
 # 注意它同时是一个 Android View，需要在 Compose 里用 AndroidView 承载。

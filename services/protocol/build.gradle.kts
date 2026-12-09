@@ -24,4 +24,8 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.kotlinx.coroutines.android)
+
+    // 单元测试用：JVM 上的 org.json 实现（android.jar 里的 org.json 在单元测试中是空壳）
+    testImplementation(libs.json.jvm)
+    testImplementation(libs.junit)
 }
