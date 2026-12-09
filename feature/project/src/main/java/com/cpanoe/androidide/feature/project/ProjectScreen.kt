@@ -66,6 +66,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.cpanoe.androidide.data.EditorPreferences
 import com.cpanoe.androidide.data.model.Project
 import com.cpanoe.androidide.data.model.ProjectEntry
 import com.cpanoe.androidide.data.model.ProjectLanguage
@@ -99,6 +100,7 @@ fun ProjectScreen(
     viewModel: ProjectFilesViewModel,
     runController: RunController,
     debugViewModel: DebugViewModel,
+    preferences: EditorPreferences = EditorPreferences(),
     onBack: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -296,6 +298,7 @@ fun ProjectScreen(
                                 }
                             },
                             modifier = Modifier.fillMaxSize(),
+                            preferences = preferences,
                         )
                     }
                 }

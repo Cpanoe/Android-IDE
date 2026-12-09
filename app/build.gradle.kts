@@ -57,6 +57,7 @@ dependencies {
     implementation(project(":feature:run"))
     implementation(project(":feature:debug"))
     implementation(project(":feature:toolchain"))
+    implementation(project(":feature:settings"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

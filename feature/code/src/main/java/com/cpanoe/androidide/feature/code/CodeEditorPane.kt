@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.cpanoe.androidide.data.EditorPreferences
 import com.cpanoe.androidide.uikit.IdeaColors
 import com.cpanoe.androidide.services.lsp.LspCompletionItem
 import com.cpanoe.androidide.services.lsp.LspDiagnostic
@@ -75,6 +76,7 @@ fun CodeEditorPane(
     diagnostics: List<LspDiagnostic> = emptyList(),
     completionSource: ((line: Int, column: Int) -> List<LspCompletionItem>)? = null,
     onEditorReady: (CodeEditor?) -> Unit = {},
+    preferences: EditorPreferences = EditorPreferences(),
 ) {
     val context = LocalContext.current
     var editor by remember { mutableStateOf<CodeEditor?>(null) }
@@ -92,7 +94,7 @@ fun CodeEditorPane(
                 // 文件很短时编辑器会缩成窄窄一条（真机上遇到过）。
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 factory = { ctx ->
-                    createEditor(ctx, filePath, text, onTextChange, onCursorChange, completionSource)
+                    createEditor(ctx, filePath, text, onTextChange, onCursorChange, completionSource, preferences)
                         .also {
                             editor = it
                             onEditorReady(it)
@@ -104,6 +106,7 @@ fun CodeEditorPane(
                         view.setText(text)
                     }
                     applyDiagnostics(view, diagnostics)
+                    applyPreferences(view, preferences)
                 },
                 onRelease = { view ->
                     if (editor === view) editor = null
@@ -248,14 +251,13 @@ private fun createEditor(
     onTextChange: (String) -> Unit,
     onCursorChange: (line: Int, column: Int) -> Unit,
     completionSource: ((line: Int, column: Int) -> List<LspCompletionItem>)?,
+    preferences: EditorPreferences,
 ): CodeEditor {
     TextMateSetup.ensureLoaded(context)
 
     val editor = CodeEditor(context)
-    editor.setLineNumberEnabled(true)
-    editor.setTabWidth(4)
     editor.setTypefaceText(Typeface.MONOSPACE)
-    editor.setTextSize(13f)
+    applyPreferences(editor, preferences)
     editor.colorScheme = runCatching {
         io.github.rosemoe.sora.langs.textmate.TextMateColorScheme.create(
             io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry.getInstance()
@@ -311,6 +313,21 @@ private fun createEditor(
 fun CodeEditor.triggerCompletion() {
     runCatching { getComponent(EditorAutoCompletion::class.java)?.requireCompletion() }
         .onFailure { Log.w("CodeEditorPane", "手动触发补全失败", it) }
+}
+
+/**
+ * 应用编辑器外观偏好（字号 / Tab 宽度 / 自动换行 / 行号）。
+ *
+ * Sora 的 CodeEditor 只有 setter 没有配套的 getter（`textSize` 之类拿不到），
+ * 所以用 View.tag 记住"上一次应用到实例上的偏好"，相同就直接跳过，避免每次重组都触发重绘。
+ */
+private fun applyPreferences(editor: CodeEditor, preferences: EditorPreferences) {
+    if (editor.tag == preferences) return
+    editor.tag = preferences
+    editor.setTextSize(preferences.fontSize)
+    editor.setTabWidth(preferences.tabWidth)
+    editor.setWordwrap(preferences.wordWrap)
+    editor.setLineNumberEnabled(preferences.showLineNumbers)
 }
 
 /**

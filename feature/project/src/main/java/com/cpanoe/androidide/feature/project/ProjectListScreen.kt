@@ -76,6 +76,7 @@ fun ProjectListScreen(
     onOpenProject: (Project) -> Unit,
     onOpenProbe: () -> Unit = {},
     onOpenToolchain: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -167,6 +168,10 @@ fun ProjectListScreen(
                         DropdownMenuItem(
                             text = { MenuLabel("工具链管理") },
                             onClick = { showMenu = false; onOpenToolchain() },
+                        )
+                        DropdownMenuItem(
+                            text = { MenuLabel("设置") },
+                            onClick = { showMenu = false; onOpenSettings() },
                         )
                         DropdownMenuItem(
                             text = { MenuLabel("运行环境自检") },
