@@ -19,7 +19,9 @@
 | 运行引擎：编译/运行命令、工具链环境变量、stdout/stderr 实时输出、停止、stdin、退出码与耗时 | ✅ | 运行窗口截图 |
 | CPython 3.14 本地运行 | ✅ | `Hello from PyDemo (Python)`、`退出码 0，用时 417 ms` |
 | 工具链管理：tar.gz 解包（保留执行位与软链）、sha256 校验、多镜像下载、离线导入 | ✅ | `usr/lib/libz.so.1.4`、`usr/bin/python3` 实测 |
-| LSP 客户端（JSON-RPC 分帧、进程管理、诊断波浪线、补全弹窗、跳转到定义、查找引用） | ✅（假服务器验证） | 诊断 tooltip、补全候选、`行 2, 列 5` 跳转、`引用（2 处）` 截图 |
+| LSP 客户端（JSON-RPC 分帧、进程管理、诊断波浪线、补全弹窗、跳转到定义、查找引用） | ✅ | 假服务器验证全部四项；**真 clangd 已跑通**（状态栏 `智能提示：clangd`、故意写错的 C 文件出现波浪线） |
+| **C 编译运行**（clang 21.1.8，IDE 内一键：编译→执行→输出） | ✅ | `Hello from CDemo (C)`、`退出码 0，用时 1184 ms`，见 [截图](docs/screenshots/07-run-c.png) |
+| **C++ 编译运行**（clang++ 21.1.8 + libc++ + 线程） | ✅ | `Hello from CppDemo (C++)`、`退出码 0`，见 [截图](docs/screenshots/08-run-cpp.png) |
 | DAP 客户端（协议层、debugpy 启动器、断点/单步/变量/调用栈/求值 UI） | 🟡（失败路径验证） | 面板显示「No module named debugpy」 |
 | CI：用 termux-packages 按 `com.cpanoe.androidide` 前缀交叉编译工具链 | ✅ | Release 里有 `prefix-zlib.tar.gz`、`prefix-python.tar.gz(36.5MB)`、`prefix-llvm.tar.gz(419.9MB)` |
 | APK 内置工具链（单 APK 离线安装路径） | ✅ 代码就绪（等 java 组） | `-PbundledToolchain` 复制任务实测、`installFromAssets` 编译通过，见 [docs/07](docs/07-单APK打包指南.md) |
@@ -29,12 +31,12 @@
 
 **还没有的部分**（界面里不会假装可用，会明确显示"缺少什么"）：
 
-- **OpenJDK 21**：CI 的 java 组还在编译（先修了 `libsndfile` 依赖缺失）。javac/JVM 尚未在本机验证。
-- **clang / clangd / LLDB**：termux-packages 里没有独立 recipe，但 `libllvm`（21.1.8）会一起产出 clang/clangd/lld/lldb，CI 的 llvm 组正在编译。
+- **OpenJDK 21 / javac / JVM**：工具链已装进设备（`usr/lib/jvm/java-21-openjdk`），但 `java -version` 在 **MuMu 模拟器上直接崩溃**：`Internal Error (assembler_aarch64.hpp:245) guarantee(val < (1ULL << nbits)) failed: Field too big for insn`（`-Xint`、关压缩指针、关 SVE 都一样）。MuMu 是 AMD 主机 + ARM 转译，**需要真机复验**，在此之前不声称 Java 可用。
+- **LLDB 真调试**：`lldb`/`lldb-server` 能加载目标、设断点，但启动与 attach 都被系统拒绝（`personality set failed: Invalid argument`、`attach failed: Invalid argument`）。原因是 Android 应用域（untrusted_app）禁止 `personality()`/`ptrace`，与工具链无关；同样需要真机或 root 环境再评估。
 - **真 pylsp**：Python 3.14 在 PyPI 上没有 `ujson` 的 aarch64 轮子，pip 退化成源码编译，而模拟器里没有编译器。链路已用假服务器验证。
 - **debugpy**：同上，`pip install debugpy` 需要编译器。
 - **单 APK 打包**：机制已就绪（[docs/07](docs/07-单APK打包指南.md)），等 `java` 组产出后即可打出约 650 MB 的完整 APK；当前只发 debug APK。
-- **C/C++ 与 Java 的端到端编译运行**、**代码折叠**（Sora Editor 没有内置折叠，需要自己做折叠区域模型）。
+- **代码折叠**（Sora Editor 没有内置折叠，需要自己做折叠区域模型）。
 
 ![工具链管理](docs/screenshots/04-toolchain.png)
 ![调试面板](docs/screenshots/05-debug.png)

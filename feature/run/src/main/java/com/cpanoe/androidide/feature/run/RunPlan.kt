@@ -105,11 +105,21 @@ object RunPlan {
         }
 
         val compiler = File(paths.binDir, if (cpp) "clang++" else "clang").absolutePath
-        val binary = File(buildDir, if (cpp) "app" else "app").absolutePath
+        val binary = File(buildDir, "app").absolutePath
         val flags = mutableListOf(compiler, "-O2", "-Wall")
-        if (cpp) flags += listOf("-std=c++17")
+        if (cpp) flags += listOf("-std=c++17", "-stdlib=libc++")
+        // 链接参数：
+        //  - /system/lib64/arm64 是 x86_64 主机 + ARM 转译（MuMu 等模拟器）上真实存在的 arm64 bionic 库目录，
+        //    不加的话 clang 会去找 /system/lib64 里的 x86_64 库并报 incompatible with aarch64linux；
+        //    真机没有这个目录，-L 指向不存在的路径无副作用。
+        //  - prefix/lib 提供 libc++_shared.so / libunwind.a。
+        val linkFlags = buildList {
+            add("-L/system/lib64/arm64")
+            add("-L" + paths.libDir.absolutePath)
+            add("-lm")
+        }
         val compile = ProcessRunner.Spec(
-            command = flags + sources.map { it.absolutePath } + listOf("-o", binary, "-lm"),
+            command = flags + sources.map { it.absolutePath } + listOf("-o", binary) + linkFlags,
             env = env,
             workDir = projectDir,
         )

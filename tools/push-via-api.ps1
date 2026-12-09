@@ -25,6 +25,9 @@ try {
     }
     $api = "https://api.github.com/repos/$Repo"
 
+    # /git/commits requires the full 40-char sha; accept short ones on the command line.
+    $Base = (git rev-parse $Base).Trim()
+
     # Windows PowerShell 5.1 sends -Body strings as ISO-8859-1, turning CJK paths/content
     # into '?'. Always encode the JSON ourselves and send UTF-8 bytes.
     function Invoke-GitHubPost([string]$url, $payload) {

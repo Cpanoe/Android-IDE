@@ -153,6 +153,9 @@ class RunPlanTest {
         assertTrue(compile.contains("-O2"))
         assertTrue(compile.contains(File(root, "main.c").absolutePath))
         assertTrue(compile.contains("-lm"))
+        // 模拟器（x86_64 主机 + ARM 转译）上必须带上 arm64 的 bionic 库目录，否则 ld.lld 会挑到 x86_64 的 libc
+        assertTrue(compile.contains("-L/system/lib64/arm64"))
+        assertEquals("-L" + paths.libDir.absolutePath, compile[compile.indexOf("-lm") - 1])
         // 产物必须是 build/app，运行命令直接执行它
         val binary = File(root, "build/app").absolutePath
         assertTrue(compile.contains(binary))
@@ -173,6 +176,9 @@ class RunPlanTest {
         val compile = plan.commands[0].spec.command
         assertEquals(File(paths.binDir, "clang++").absolutePath, compile[0])
         assertTrue(compile.contains("-std=c++17"))
+        // C++ 必须显式用 libc++，并让链接器找到 prefix/lib 下的 libc++_shared.so
+        assertTrue(compile.contains("-stdlib=libc++"))
+        assertTrue(compile.contains("-L" + paths.libDir.absolutePath))
     }
 
     @Test
