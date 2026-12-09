@@ -4,19 +4,19 @@ name: Build toolchain
 # 这样产出的二进制里写死的前缀就是 /data/data/com.cpanoe.androidide/files/usr。
 #
 # 触发方式：
-#   1. 修改 ci/build-packages.txt 并推送到 main
-#   2. 手动 workflow_dispatch（packages 输入优先）
+#   1. 改这个文件或 ci/** 后推送到 main
+#   2. 手动 workflow_dispatch
 #
-# 产物：GitHub Release `toolchain` 下的 prefix-<slug>.tar.gz + manifest-<slug>.json
-# 本地用 tools/fetch-toolchain.ps1 下载。
+# 产物：GitHub Release `toolchain` 下的
+#   prefix-python.tar.gz / manifest-python.json   （Python 及其全部依赖）
+#   prefix-java.tar.gz   / manifest-java.json     （OpenJDK 21 及其全部依赖）
+#   build-<run>-<group>.log                       （完整构建日志，匿名可下载）
+#
+# 依赖为什么要在 CI 里从源码编译：termux 官方仓库里的 .deb 是按 com.termux 前缀预编译的，
+# 直接拿来用会把 /data/data/com.termux/... 写死进 openssl 的 OPENSSLDIR、python 的 sys.prefix 等地方。
 
 on:
   workflow_dispatch:
-    inputs:
-      packages:
-        description: '要编译的包（空格分隔，留空则读 ci/build-packages.txt）'
-        required: false
-        default: ''
   push:
     branches: [main]
     paths:
@@ -35,6 +35,23 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 355
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Python 的全部依赖，顺序 = 编译顺序（后者依赖前者）
+          - group: python
+            install_deps: "false"
+            packages: >-
+              libandroid-support zlib openssl libbz2 libexpat libffi liblzma libsqlite
+              libcrypt gdbm libandroid-posix-semaphore ncurses readline zstd python
+          # Java：x11/cups 这类仅用于编译 JVM 图形/打印模块的头文件依赖直接装预编译包（-i）
+          - group: java
+            install_deps: "true"
+            packages: openjdk-21
+
+    name: toolchain-${{ matrix.group }}
+
     steps:
       - uses: actions/checkout@v4
 
@@ -48,22 +65,12 @@ jobs:
           docker image prune -af || true
           df -h /
 
-      - name: 读取要编译的包
-        id: pkgs
+      - name: 准备变量
         run: |
-          if [ -n "${{ inputs.packages }}" ]; then
-            list="${{ inputs.packages }}"
-          else
-            list=$(grep -v '^\s*#' ci/build-packages.txt | grep -v '^\s*$' | tr '\n' ' ')
-          fi
-          list=$(echo "$list" | xargs)
-          if [ -z "$list" ]; then echo "包列表为空"; exit 1; fi
-          slug=$(echo "$list" | tr ' ' '-')
-          echo "list=$list" >> "$GITHUB_OUTPUT"
-          echo "slug=$slug" >> "$GITHUB_OUTPUT"
-          echo "PACKAGE_LIST=$list" >> "$GITHUB_ENV"
+          slug="${{ matrix.group }}"
           echo "PACKAGE_SLUG=$slug" >> "$GITHUB_ENV"
-          echo "准备编译: $list"
+          echo "PACKAGE_LIST=${{ matrix.packages }}" >> "$GITHUB_ENV"
+          echo "准备编译（$slug）: ${{ matrix.packages }}"
 
       - name: 克隆 termux-packages 并改写前缀
         run: |
@@ -77,25 +84,25 @@ jobs:
           # 只改这一行就够：DATA_DIR / ROOTFS / PREFIX 全部由它派生
           sed -i "s|^TERMUX_APP__PACKAGE_NAME=\"com.termux\"$|TERMUX_APP__PACKAGE_NAME=\"${APP_PACKAGE_NAME}\"|" scripts/properties.sh
           grep -n 'TERMUX_APP__PACKAGE_NAME=' scripts/properties.sh | head -5
-          bash -c 'set -e; . scripts/properties.sh; echo "DERIVED PREFIX=$TERMUX__PREFIX"; echo "DERIVED DATA=$TERMUX_APP__DATA_DIR"'
           test "$(bash -c ". scripts/properties.sh; echo \$TERMUX__PREFIX")" = "$APP_PREFIX"
+          echo "前缀校验通过：$APP_PREFIX"
 
       - name: 编译
         run: |
           set -eux
           mkdir -p out
           cd termux-packages
-          # -i：从 termux 官方仓库下载依赖并解包进我们的前缀（否则 python/openjdk 这类包会缺头文件）
-          # 依赖的 .pc / *.cmake 里仍写着 com.termux 的绝对路径，编译前统一改成我们的前缀
+          install_flag=""
+          if [ "${{ matrix.install_deps }}" = "true" ]; then install_flag="-i"; fi
           set +e
-          CI=true ./scripts/run-docker.sh bash -lc './build-package.sh -a aarch64 -i -C '"$PACKAGE_LIST"' 2>&1' > ../out/build.log 2>&1
+          CI=true ./scripts/run-docker.sh bash -lc "./build-package.sh -a aarch64 $install_flag -C $PACKAGE_LIST 2>&1" > ../out/build.log 2>&1
           rc=$?
           set -e
           echo "build exit code: $rc"
-          tail -n 80 ../out/build.log || true
+          tail -n 100 ../out/build.log || true
           exit $rc
 
-      - name: 打包成 prefix.tar.gz
+      - name: 打包成 prefix-<group>.tar.gz
         run: |
           set -eux
           mkdir -p stage out
@@ -106,10 +113,8 @@ jobs:
             echo "== $d"
             dpkg-deb -x "$d" stage
           done
-          # Termux 的 deb 里是绝对前缀路径，把最后两级 files/usr 之后的目录当成 usr/
           root="stage/data/data/${APP_PACKAGE_NAME}/files"
           if [ ! -d "$root/usr" ]; then echo "解包目录不符合预期: $root"; find stage -maxdepth 6 -type d | head -50; exit 1; fi
-          # 去掉 man/doc 等无用内容，控制体积
           rm -rf "$root/usr/share/man" "$root/usr/share/doc" "$root/usr/share/info" "$root/usr/share/terminfo" 2>/dev/null || true
           tar -czf "out/prefix-${PACKAGE_SLUG}.tar.gz" -C "$root" usr
           size=$(stat -c %s "out/prefix-${PACKAGE_SLUG}.tar.gz")
@@ -119,6 +124,7 @@ jobs:
           slug, size, sha = sys.argv[1], int(sys.argv[2]), sys.argv[3]
           manifest = {
               "format": 1,
+              "group": slug,
               "packages": os.environ["PACKAGE_LIST"],
               "termuxPackagesCommit": os.environ["TERMUX_PACKAGES_COMMIT"],
               "appPackageName": os.environ["APP_PACKAGE_NAME"],
@@ -137,6 +143,7 @@ jobs:
           cat "out/manifest-${PACKAGE_SLUG}.json"
 
       - name: 上传到 Release
+        if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -158,6 +165,6 @@ jobs:
               --title "Bundled toolchain" \
               --notes "termux-packages 针对 com.cpanoe.androidide 前缀重编的工具链产物，供 APK 打包使用。"
           if [ -f out/build.log ]; then
-            cp out/build.log "out/build-${GITHUB_RUN_ID}.log"
-            gh release upload toolchain "out/build-${GITHUB_RUN_ID}.log" --repo "$GITHUB_REPOSITORY" --clobber
+            cp out/build.log "out/build-${GITHUB_RUN_ID}-${{ matrix.group }}.log"
+            gh release upload toolchain "out/build-${GITHUB_RUN_ID}-${{ matrix.group }}.log" --repo "$GITHUB_REPOSITORY" --clobber
           fi

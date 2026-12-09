@@ -1,11 +1,17 @@
-# 要编译的 termux 包，一行一个。改这个文件并 push 就会触发一次构建。
-# 产物在 GitHub Release `toolchain` 里（prefix-<slug>.tar.gz + manifest-<slug>.json + build-<run>.log）。
+# 要编译的包（现在由 .github/workflows/toolchain.yml 里的 matrix 直接定义，
+# 这个文件保留为「人看的说明」，方便知道每个包组包含什么、按什么顺序编。
 #
-# 建议顺序（从小到大验证流水线）：
-#   zlib        —— 最小包，已跑通「改前缀 + docker 构建 + 打包 + 上传」整条链路
-#   python      —— CPython（含 ssl/sqlite 等模块）
-#   openjdk-21  —— JDK 21（javac + JVM）
-#   nodejs      —— 部分 LSP/DAP 服务器依赖
-#   clang/lldb  —— C/C++ 编译器与调试器（配方不在 termux-packages master，待单独处理）
-python
-openjdk-21
+# 规则：
+#   * 顺序 = 编译顺序，被依赖的包必须排在前面（build-package.sh 不装预编译依赖时靠它）。
+#   * termux 的「子包」（如 ncurses-ui-libs）随父包一起产出，不用单列。
+#
+# 组 python（不含 -i，即所有依赖都从源码编进我们的前缀）：
+#   libandroid-support zlib openssl libbz2 libexpat libffi liblzma libsqlite
+#   libcrypt gdbm libandroid-posix-semaphore ncurses readline zstd python
+#
+# 组 java（带 -i，x11/cups 等仅编译期需要的东西直接装 termux 预编译包）：
+#   openjdk-21
+#
+# 待解决：
+#   * clang / clangd / lldb 在 termux-packages master 里没有 build.sh（404），
+#     需要自己写 recipe 或用 llvm-project 源码编，耗时与磁盘都很大，见 docs/05。
