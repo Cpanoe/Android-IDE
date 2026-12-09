@@ -94,12 +94,14 @@ jobs:
           set -eux
           mkdir -p termux-packages
           cd termux-packages
-          # 把我们自己的配方注入 termux-packages 树（build-package.sh 只认这里的 packages/）
-          cp -r "$GITHUB_WORKSPACE"/ci/recipes/* packages/
           git init -q
           git remote add origin https://github.com/termux/termux-packages.git
           git fetch -q --depth 1 origin "$TERMUX_PACKAGES_COMMIT"
           git checkout -q FETCH_HEAD
+          # 把我们自己的配方注入 termux-packages 树（必须在 checkout 之后，
+          # 否则 git checkout 会把工作区覆盖掉，配方就丢了 —— 第一次就是这样失败的）。
+          cp -r "$GITHUB_WORKSPACE"/ci/recipes/* packages/
+          ls packages/python-pylsp
           # 只改这一行就够：DATA_DIR / ROOTFS / PREFIX 全部由它派生
           sed -i "s|^TERMUX_APP__PACKAGE_NAME=\"com.termux\"$|TERMUX_APP__PACKAGE_NAME=\"${APP_PACKAGE_NAME}\"|" scripts/properties.sh
           grep -n 'TERMUX_APP__PACKAGE_NAME=' scripts/properties.sh | head -5
