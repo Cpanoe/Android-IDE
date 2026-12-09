@@ -200,6 +200,7 @@ fun ProjectScreen(
                             filePath = activeFile.path,
                             text = activeFile.content,
                             onTextChange = viewModel::onContentChanged,
+                            onCursorChange = viewModel::onCursorChanged,
                             showFind = findVisible,
                             onCloseFind = { findVisible = false },
                             modifier = Modifier.fillMaxSize(),
@@ -226,7 +227,12 @@ fun ProjectScreen(
                 )
             }
 
-            StatusBar(project = state.project, activeFile = state.activeFile)
+            StatusBar(
+                project = state.project,
+                activeFile = state.activeFile,
+                cursorLine = state.cursorLine,
+                cursorColumn = state.cursorColumn,
+            )
         }
     }
 
@@ -748,7 +754,12 @@ private fun EmptyEditorHint() {
 }
 
 @Composable
-private fun StatusBar(project: Project?, activeFile: OpenFile?) {
+private fun StatusBar(
+    project: Project?,
+    activeFile: OpenFile?,
+    cursorLine: Int,
+    cursorColumn: Int,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -772,6 +783,13 @@ private fun StatusBar(project: Project?, activeFile: OpenFile?) {
             modifier = Modifier.weight(1f, fill = false),
         )
         Spacer(Modifier.weight(1f))
+        if (activeFile != null) {
+            Text(
+                text = "行 ${cursorLine + 1}, 列 ${cursorColumn + 1}",
+                color = IdeaColors.TextDim,
+                fontSize = 10.sp,
+            )
+        }
         Text(
             text = when {
                 activeFile == null -> ""

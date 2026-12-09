@@ -33,6 +33,8 @@ data class ProjectScreenUiState(
     val activePath: String? = null,
     val consoleVisible: Boolean = false,
     val errorMessage: String? = null,
+    val cursorLine: Int = 0,
+    val cursorColumn: Int = 0,
 ) {
     val activeFile: OpenFile? get() = openFiles.firstOrNull { it.path == activePath }
 }
@@ -255,6 +257,12 @@ class ProjectFilesViewModel(
                     onExported(false)
                 }
         }
+    }
+
+    fun onCursorChanged(line: Int, column: Int) {
+        val current = _state.value
+        if (current.cursorLine == line && current.cursorColumn == column) return
+        _state.update { it.copy(cursorLine = line, cursorColumn = column) }
     }
 
     fun projectName(): String = _state.value.project?.name ?: "project"

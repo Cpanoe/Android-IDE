@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.cpanoe.androidide.uikit.IdeaColors
 import io.github.rosemoe.sora.event.ContentChangeEvent
+import io.github.rosemoe.sora.event.SelectionChangeEvent
 import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.EditorSearcher
@@ -60,6 +61,7 @@ fun CodeEditorPane(
     filePath: String,
     text: String,
     onTextChange: (String) -> Unit,
+    onCursorChange: (line: Int, column: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
     showFind: Boolean = false,
     onCloseFind: () -> Unit = {},
@@ -78,7 +80,7 @@ fun CodeEditorPane(
             AndroidView(
                 modifier = Modifier.weight(1f),
                 factory = { ctx ->
-                    createEditor(ctx, filePath, text, onTextChange).also { editor = it }
+                    createEditor(ctx, filePath, text, onTextChange, onCursorChange).also { editor = it }
                 },
                 update = { view ->
                     // 只在内容真的不同时才回写，否则每次按键都会把光标重置到开头。
@@ -226,6 +228,7 @@ private fun createEditor(
     filePath: String,
     text: String,
     onTextChange: (String) -> Unit,
+    onCursorChange: (line: Int, column: Int) -> Unit,
 ): CodeEditor {
     TextMateSetup.ensureLoaded(context)
 
@@ -257,6 +260,9 @@ private fun createEditor(
     editor.setText(text)
     editor.subscribeEvent(ContentChangeEvent::class.java) { _, _ ->
         onTextChange(editor.text.toString())
+    }
+    editor.subscribeEvent(SelectionChangeEvent::class.java) { event, _ ->
+        onCursorChange(event.right.line, event.right.column)
     }
     return editor
 }
