@@ -245,6 +245,20 @@ class ProjectFilesViewModel(
 
     fun parentOf(path: String?): String? = path?.substringBeforeLast('/', "")?.ifEmpty { null }
 
+    /** 把整个项目导出成 zip；[openOut] 由调用方提供（例如 SAF 的 ContentResolver）。 */
+    fun exportProject(openOut: () -> java.io.OutputStream, onExported: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.exportProject(projectId, openOut) } }
+                .onSuccess { onExported(true) }
+                .onFailure {
+                    showError(it, "导出失败")
+                    onExported(false)
+                }
+        }
+    }
+
+    fun projectName(): String = _state.value.project?.name ?: "project"
+
     private fun joinPath(parentDir: String?, name: String): String {
         val trimmed = name.trim().replace('\\', '/').trim('/')
         return if (parentDir.isNullOrEmpty()) trimmed else "$parentDir/$trimmed"

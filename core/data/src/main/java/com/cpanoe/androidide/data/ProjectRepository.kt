@@ -147,6 +147,115 @@ class ProjectRepository(private val projectsRoot: File) {
     fun pathExists(id: String, relativePath: String): Boolean =
         runCatching { fileInProject(id, validateRelativePath(relativePath)).exists() }.getOrDefault(false)
 
+    /**
+     * 把一个 zip 解成新项目。[openStream] 由调用方提供（比如 SAF 的 ContentResolver）。
+     *
+     * 语言按压缩包里出现过的文件后缀猜：.java → Java，.cpp/.cc → C++，.c → C，.py → Python；
+     * 都没有就当作 Python（模板最简单）。
+     */
+    fun importProject(rawName: String, openStream: () -> java.io.InputStream): Project {
+        val name = sanitizeProjectName(rawName)
+        val existing = listProjects()
+        val uniqueName = uniqueProjectName(name, existing)
+        val project = Project(
+            id = UUID.randomUUID().toString().replace("-", "").take(12),
+            name = uniqueName,
+            language = ProjectLanguage.PYTHON,
+            createdAt = System.currentTimeMillis(),
+        )
+        val dir = projectDir(project.id)
+        if (!dir.mkdirs()) throw IllegalStateException("无法创建项目目录：${dir.absolutePath}")
+
+        var detected: ProjectLanguage? = null
+        val rootPath = dir.canonicalPath
+        try {
+            java.util.zip.ZipInputStream(openStream()).use { zip ->
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val entryName = entry.name.replace('\\', '/')
+                    if (!entry.isDirectory) {
+                        detected = detected ?: languageOfFileName(entryName)
+                    }
+                    val cleaned = entryName.trimStart('/')
+                    if (cleaned.isEmpty() || cleaned.split('/').any { it == ".." }) {
+                        zip.closeEntry()
+                        continue
+                    }
+                    val target = File(dir, cleaned)
+                    val canonical = target.canonicalPath
+                    if (canonical != rootPath && !canonical.startsWith(rootPath + File.separator)) {
+                        zip.closeEntry()
+                        continue
+                    }
+                    if (entry.isDirectory) {
+                        target.mkdirs()
+                    } else {
+                        target.parentFile?.mkdirs()
+                        target.outputStream().use { output -> zip.copyTo(output) }
+                    }
+                    zip.closeEntry()
+                }
+            }
+        } catch (error: Exception) {
+            dir.deleteRecursively()
+            throw IllegalStateException("导入失败：${error.message}", error)
+        }
+
+        val language = detected ?: ProjectLanguage.PYTHON
+        val imported = project.copy(language = language)
+        if (!File(dir, language.sourceFileName).exists()) {
+            ProjectTemplates.writeStarterFiles(dir, imported)
+        }
+        saveProjects(existing + imported)
+        return imported
+    }
+
+    /** 把项目打包成 zip 写进 [openOut] 提供的输出流。 */
+    fun exportProject(id: String, openOut: () -> java.io.OutputStream) {
+        val root = projectDir(id)
+        require(root.isDirectory) { "项目不存在" }
+        val rootPath = root.canonicalPath
+        java.util.zip.ZipOutputStream(openOut()).use { zip ->
+            root.walkTopDown()
+                .filter { it != root && it.isFile }
+                .forEach { file ->
+                    val relative = file.canonicalPath.removePrefix(rootPath + File.separator)
+                    zip.putNextEntry(java.util.zip.ZipEntry(relative.replace(File.separatorChar, '/')))
+                    file.inputStream().use { input -> input.copyTo(zip) }
+                    zip.closeEntry()
+                }
+        }
+    }
+
+    private fun languageOfFileName(path: String): ProjectLanguage? = when {
+        path.endsWith(".java", true) -> ProjectLanguage.JAVA
+        path.endsWith(".cpp", true) || path.endsWith(".cc", true) || path.endsWith(".cxx", true) ->
+            ProjectLanguage.CPP
+        path.endsWith(".c", true) -> ProjectLanguage.C
+        path.endsWith(".py", true) -> ProjectLanguage.PYTHON
+        else -> null
+    }
+
+    private fun sanitizeProjectName(rawName: String): String {
+        val base = rawName.substringAfterLast('/').substringAfterLast('\\')
+            .removeSuffix(".zip")
+            .trim()
+        val cleaned = base.filterNot { it in charArrayOf('/', '\\', ':', '*', '?', '"', '<', '>', '|') }
+            .trim()
+            .take(40)
+        return cleaned.ifBlank { "导入的项目" }
+    }
+
+    private fun uniqueProjectName(base: String, existing: List<Project>): String {
+        if (existing.none { it.name.equals(base, ignoreCase = true) }) return base
+        var index = 2
+        while (true) {
+            val candidate = "$base($index)"
+            if (existing.none { it.name.equals(candidate, ignoreCase = true) }) return candidate
+            index++
+        }
+    }
+
     private fun validateRelativePath(path: String): String {
         val normalized = path.trim().replace('\\', '/').trim('/')
         require(normalized.isNotEmpty()) { "路径不能为空" }

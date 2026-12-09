@@ -59,6 +59,27 @@ class ProjectListViewModel(private val repository: ProjectRepository) : ViewMode
         }
     }
 
+    /**
+     * 导入 zip。[openStream] 在 IO 线程里调用，调用方负责从 SAF / 文件系统拿流。
+     */
+    fun importProject(displayName: String, openStream: () -> java.io.InputStream, onImported: (Project) -> Unit) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            runCatching { withContext(Dispatchers.IO) { repository.importProject(displayName, openStream) } }
+                .onSuccess { project ->
+                    _uiState.update { state ->
+                        state.copy(isLoading = false, projects = state.projects + project)
+                    }
+                    onImported(project)
+                }
+                .onFailure { error ->
+                    _uiState.update {
+                        it.copy(isLoading = false, errorMessage = error.message ?: "导入失败")
+                    }
+                }
+        }
+    }
+
     fun consumeError() {
         _uiState.update { it.copy(errorMessage = null) }
     }

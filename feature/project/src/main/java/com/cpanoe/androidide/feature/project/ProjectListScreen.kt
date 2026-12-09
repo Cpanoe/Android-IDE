@@ -1,5 +1,7 @@
 package com.cpanoe.androidide.feature.project
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,8 +23,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -72,7 +78,24 @@ fun ProjectListScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
+
+    // 系统文件选择器：选一个 zip 当作新项目导入。
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val resolver = context.contentResolver
+        val displayName = queryDisplayName(context, uri) ?: "导入的项目.zip"
+        viewModel.importProject(
+            displayName = displayName,
+            openStream = { resolver.openInputStream(uri) ?: throw IllegalStateException("无法读取所选文件") },
+        ) { project ->
+            scope.launch { snackbarHostState.showSnackbar("已导入：${project.name}") }
+        }
+    }
 
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let { message ->
@@ -113,14 +136,41 @@ fun ProjectListScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onOpenToolchain) {
-                    Text("工具链", fontSize = 12.sp, color = IdeaColors.TextDim)
-                }
-                TextButton(onClick = onOpenProbe) {
-                    Text("自检", fontSize = 12.sp, color = IdeaColors.TextDim)
-                }
                 IconButton(onClick = { showCreateDialog = true }) {
                     Icon(Icons.Default.Add, contentDescription = "新建项目", tint = IdeaColors.Accent)
+                }
+                Box {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = IdeaColors.TextDim)
+                    }
+                    DropdownMenu(
+                        expanded = showMenu,
+                        onDismissRequest = { showMenu = false },
+                        containerColor = IdeaColors.Panel,
+                    ) {
+                        DropdownMenuItem(
+                            text = { MenuLabel("新建项目") },
+                            onClick = { showMenu = false; showCreateDialog = true },
+                        )
+                        DropdownMenuItem(
+                            text = { MenuLabel("从 zip 导入项目") },
+                            onClick = {
+                                showMenu = false
+                                runCatching {
+                                    importLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+                                }
+                            },
+                        )
+                        HorizontalDivider(color = IdeaColors.Border)
+                        DropdownMenuItem(
+                            text = { MenuLabel("工具链管理") },
+                            onClick = { showMenu = false; onOpenToolchain() },
+                        )
+                        DropdownMenuItem(
+                            text = { MenuLabel("运行环境自检") },
+                            onClick = { showMenu = false; onOpenProbe() },
+                        )
+                    }
                 }
             }
             HorizontalDivider(color = IdeaColors.Border)
@@ -317,3 +367,17 @@ private fun formatTime(millis: Long): String {
     val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
     return formatter.format(Date(millis))
 }
+
+@Composable
+private fun MenuLabel(text: String) {
+    Text(text, color = IdeaColors.Text, fontSize = 13.sp)
+}
+
+/** 从 SAF 的 Uri 里查出用户看到的文件名，用来给导入的项目命名。 */
+private fun queryDisplayName(context: android.content.Context, uri: android.net.Uri): String? =
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) else null
+            }
+    }.getOrNull()

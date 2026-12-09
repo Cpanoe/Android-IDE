@@ -1,5 +1,7 @@
 package com.cpanoe.androidide.feature.project
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -46,11 +49,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +69,7 @@ import com.cpanoe.androidide.feature.code.CodeEditorPane
 import com.cpanoe.androidide.feature.run.ConsolePanel
 import com.cpanoe.androidide.feature.run.RunController
 import com.cpanoe.androidide.uikit.IdeaColors
+import kotlinx.coroutines.launch
 
 /**
  * 项目工作区：IDEA 的三段式布局。
@@ -89,8 +95,25 @@ fun ProjectScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val runState by runController.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
     val toolchain = remember(runState.exitCode, runState.running) { runController.status() }
     var treeDialog by remember { mutableStateOf<TreeDialog?>(null) }
+    var showMenu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val resolver = context.contentResolver
+        viewModel.exportProject(
+            openOut = { resolver.openOutputStream(uri) ?: throw IllegalStateException("无法写入所选位置") },
+        ) { ok ->
+            if (ok) {
+                scope.launch { snackbarHostState.showSnackbar("已导出项目 zip") }
+            }
+        }
+    }
 
     LaunchedEffect(state.errorMessage) {
         val message = state.errorMessage
@@ -124,6 +147,13 @@ fun ProjectScreen(
                     viewModel.showConsole()
                 },
                 onToggleConsole = viewModel::toggleConsole,
+                showMenu = showMenu,
+                onMenuClick = { showMenu = !showMenu },
+                onDismissMenu = { showMenu = false },
+                onExport = {
+                    showMenu = false
+                    exportLauncher.launch("${viewModel.projectName()}.zip")
+                },
             )
 
             HorizontalDivider(color = IdeaColors.Border)
@@ -251,6 +281,10 @@ private fun ProjectToolbar(
     onSave: () -> Unit,
     onRun: () -> Unit,
     onToggleConsole: () -> Unit,
+    showMenu: Boolean,
+    onMenuClick: () -> Unit,
+    onDismissMenu: () -> Unit,
+    onExport: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -289,6 +323,21 @@ private fun ProjectToolbar(
                 contentDescription = "控制台",
                 tint = IdeaColors.TextDim,
             )
+        }
+        Box {
+            IconButton(onClick = onMenuClick, modifier = Modifier.width(36.dp)) {
+                Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = IdeaColors.TextDim)
+            }
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = onDismissMenu,
+                containerColor = IdeaColors.Panel,
+            ) {
+                DropdownMenuItem(
+                    text = { Text("导出项目为 zip", color = IdeaColors.Text, fontSize = 13.sp) },
+                    onClick = onExport,
+                )
+            }
         }
     }
 }
