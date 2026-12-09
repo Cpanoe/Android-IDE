@@ -82,6 +82,10 @@ $env:ANDROID_HOME='D:\Android\sdk'
 
 APK 输出：`app/build/outputs/apk/debug/app-debug.apk`
 
+单元测试（纯 JVM，不需要设备）：`.\gradlew.bat :feature:run:testDebugUnitTest`
+—— 覆盖 `RunPlan` 的命令拼装：python/java/c/cpp 四种语言的编译与运行命令、
+`entryFile` / `runArgs` 的处理、缺工具链时的报错文案。当前 12 个用例全绿。
+
 > 构建配置（`settings.gradle.kts`、`gradle/wrapper/gradle-wrapper.properties`）默认走腾讯云镜像，
 > 因为国内直连 Gradle / Maven Central 会超时。能直连的话换成官方地址即可。
 

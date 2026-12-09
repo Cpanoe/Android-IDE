@@ -1,0 +1,258 @@
+package com.cpanoe.androidide.feature.run
+
+import com.cpanoe.androidide.data.ToolchainPaths
+import com.cpanoe.androidide.data.model.Project
+import com.cpanoe.androidide.data.model.ProjectLanguage
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * [RunPlan] 的纯逻辑测试：命令怎么拼、缺工具链时报什么错。
+ *
+ * 这些用例全部在 JVM 上跑（`.\gradlew.bat :feature:run:testDebugUnitTest`），
+ * 不需要设备、也不需要真的把工具链装好 —— 它们验证的是「命令拼装」这一层，
+ * 真正的编译执行仍然只能在 Android 设备上验证。
+ */
+class RunPlanTest {
+
+    @get:Rule
+    val temp = TemporaryFolder()
+
+    private fun paths(): ToolchainPaths = ToolchainPaths(temp.newFolder("usr"))
+
+    private fun project(
+        language: ProjectLanguage,
+        entryFile: String? = null,
+        runArgs: String = "",
+    ) = Project(
+        id = "test",
+        name = "Test",
+        language = language,
+        createdAt = 0L,
+        entryFile = entryFile,
+        runArgs = runArgs,
+    )
+
+    private fun writeProjectFile(name: String, content: String = "// noop\n"): File {
+        val root = temp.newFolder("project-${System.nanoTime()}")
+        val file = File(root, name)
+        file.parentFile?.mkdirs()
+        file.writeText(content)
+        return root
+    }
+
+    @Test
+    fun `python 运行命令包含解释器与入口文件`() {
+        val root = writeProjectFile("main.py", "print('hi')\n")
+        val paths = paths()
+        // pythonPlan 会优先用 bin/python3，找不到才退到 bin/python
+        File(paths.binDir, "python3").apply {
+            parentFile?.mkdirs()
+            writeText("")
+        }
+        val plan = RunPlan.build(
+            project(ProjectLanguage.PYTHON),
+            root,
+            paths,
+            ToolchainStatus(python = true),
+        )
+
+        assertNull(plan.error)
+        assertEquals(1, plan.commands.size)
+        val command = plan.commands.first().spec.command
+        assertEquals(File(paths.binDir, "python3").absolutePath, command[0])
+        assertEquals(File(root, "main.py").absolutePath, command[1])
+        assertEquals(2, command.size)
+    }
+
+    @Test
+    fun `只有 python 没有 python3 时使用 python`() {
+        val root = writeProjectFile("main.py")
+        val paths = paths()
+        File(paths.binDir, "python").apply {
+            parentFile?.mkdirs()
+            writeText("")
+        }
+        val plan = RunPlan.build(
+            project(ProjectLanguage.PYTHON),
+            root,
+            paths,
+            ToolchainStatus(python = true),
+        )
+
+        assertEquals(File(paths.binDir, "python").absolutePath, plan.commands.single().spec.command[0])
+    }
+
+    @Test
+    fun `python 运行参数按空格切开追加在入口文件之后`() {
+        val root = writeProjectFile("main.py")
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.PYTHON, runArgs = "--name  demo -v"),
+            root,
+            paths,
+            ToolchainStatus(python = true),
+        )
+
+        val command = plan.commands.single().spec.command
+        assertEquals(listOf("--name", "demo", "-v"), command.drop(2))
+    }
+
+    @Test
+    fun `python 优先使用 entryFile`() {
+        val root = writeProjectFile("tool.py")
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.PYTHON, entryFile = "tool.py"),
+            root,
+            paths,
+            ToolchainStatus(python = true),
+        )
+
+        assertEquals(File(root, "tool.py").absolutePath, plan.commands.single().spec.command[1])
+    }
+
+    @Test
+    fun `python 入口文件不存在时退化成第一个 py 文件`() {
+        val root = writeProjectFile("other.py")
+        File(root, "zzz.py").writeText("\n")
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.PYTHON),
+            root,
+            paths,
+            ToolchainStatus(python = true),
+        )
+
+        val target = plan.commands.single().spec.command[1]
+        assertTrue("应当选中一个 .py 文件，实际是 $target", target.endsWith(".py"))
+        assertTrue(target, File(target).exists())
+    }
+
+    @Test
+    fun `C 项目先生成 clang 编译命令再运行产物`() {
+        val root = writeProjectFile("main.c", "int main(){return 0;}\n")
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.C),
+            root,
+            paths,
+            ToolchainStatus(clang = true),
+        )
+
+        assertNull(plan.error)
+        assertEquals(2, plan.commands.size)
+        val compile = plan.commands[0].spec.command
+        assertEquals(File(paths.binDir, "clang").absolutePath, compile[0])
+        assertTrue(compile.contains("-O2"))
+        assertTrue(compile.contains(File(root, "main.c").absolutePath))
+        assertTrue(compile.contains("-lm"))
+        // 产物必须是 build/app，运行命令直接执行它
+        val binary = File(root, "build/app").absolutePath
+        assertTrue(compile.contains(binary))
+        assertEquals(binary, plan.commands[1].spec.command[0])
+    }
+
+    @Test
+    fun `C++ 项目使用 clang++ 和 c++17`() {
+        val root = writeProjectFile("main.cpp", "int main(){return 0;}\n")
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.CPP),
+            root,
+            paths,
+            ToolchainStatus(clangPlusPlus = true),
+        )
+
+        val compile = plan.commands[0].spec.command
+        assertEquals(File(paths.binDir, "clang++").absolutePath, compile[0])
+        assertTrue(compile.contains("-std=c++17"))
+    }
+
+    @Test
+    fun `Java 项目先 javac 再 java，类名取入口文件名`() {
+        val root = writeProjectFile("Main.java", "class Main {}\n")
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.JAVA, runArgs = "-Xmx256m"),
+            root,
+            paths,
+            ToolchainStatus(javac = true, java = true),
+        )
+
+        assertNull(plan.error)
+        assertEquals(2, plan.commands.size)
+        val compile = plan.commands[0].spec.command
+        assertEquals(File(paths.javaHomeDir, "bin/javac").absolutePath, compile[0])
+        assertTrue(compile.contains("-encoding"))
+        assertTrue(compile.contains("UTF-8"))
+
+        val run = plan.commands[1].spec.command
+        assertEquals(File(paths.javaHomeDir, "bin/java").absolutePath, run[0])
+        assertEquals("Main", run[run.size - 2])
+        assertEquals("-Xmx256m", run.last())
+    }
+
+    @Test
+    fun `entryFile 决定 Java 主类名`() {
+        val root = writeProjectFile("App.java")
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.JAVA, entryFile = "src/App.java"),
+            root,
+            paths,
+            ToolchainStatus(javac = true, java = true),
+        )
+
+        val run = plan.commands[1].spec.command
+        assertEquals("App", run[run.size - 1])
+    }
+
+    @Test
+    fun `缺少工具链时给出 human readable 错误而不是空命令`() {
+        val root = writeProjectFile("main.py")
+        val paths = paths()
+        val plan = RunPlan.build(project(ProjectLanguage.PYTHON), root, paths, ToolchainStatus())
+
+        assertNotNull(plan.error)
+        assertTrue(plan.error!!.contains("工具链未就绪"))
+        assertTrue(plan.error.contains("python3"))
+        assertTrue(plan.error.contains(paths.prefix.absolutePath))
+        assertTrue(plan.commands.isEmpty())
+    }
+
+    @Test
+    fun `没有源文件时报错`() {
+        val root = temp.newFolder("empty")
+        val paths = paths()
+        val plan = RunPlan.build(
+            project(ProjectLanguage.JAVA),
+            root,
+            paths,
+            ToolchainStatus(javac = true, java = true),
+        )
+
+        assertNotNull(plan.error)
+        assertTrue(plan.error!!.contains("没有 .java 文件"))
+    }
+
+    @Test
+    fun `编译时跳过 build 目录里的产物`() {
+        val root = writeProjectFile("main.c")
+        val generated = File(root, "build/generated.c")
+        generated.parentFile?.mkdirs()
+        generated.writeText("// generated\n")
+
+        val paths = paths()
+        val plan = RunPlan.build(project(ProjectLanguage.C), root, paths, ToolchainStatus(clang = true))
+
+        val compile = plan.commands[0].spec.command
+        assertTrue(compile.none { it.endsWith("generated.c") })
+    }
+}
