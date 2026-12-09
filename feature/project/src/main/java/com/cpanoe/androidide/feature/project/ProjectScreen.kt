@@ -325,6 +325,7 @@ fun ProjectScreen(
                     onStepOut = debugViewModel::stepOut,
                     onSelectFrame = debugViewModel::selectFrame,
                     onEvaluate = debugViewModel::evaluate,
+                    onToggleBreakpoint = debugViewModel::toggleAbsoluteBreakpoint,
                     onClear = debugViewModel::clearOutput,
                     modifier = Modifier.fillMaxWidth().height(300.dp),
                 )

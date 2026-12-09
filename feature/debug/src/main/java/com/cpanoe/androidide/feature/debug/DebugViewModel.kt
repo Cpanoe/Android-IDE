@@ -88,6 +88,12 @@ class DebugViewModel(
         _ui.value = _ui.value.copy(breakpoints = table)
     }
 
+    /** 断点列表里点「移除」时用：调用方已经拿到绝对路径（断点表里存的就是绝对路径）。 */
+    fun toggleAbsoluteBreakpoint(absolutePath: String, line: Int) {
+        val table = manager.toggleBreakpoint(absolutePath, line)
+        _ui.value = _ui.value.copy(breakpoints = table)
+    }
+
     fun clearBreakpoints() {
         manager.setBreakpoints(BreakpointTable(emptyMap()))
         _ui.value = _ui.value.copy(breakpoints = BreakpointTable(emptyMap()))

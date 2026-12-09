@@ -54,6 +54,7 @@ fun DebugPanel(
     onStepOut: () -> Unit,
     onSelectFrame: (Int) -> Unit,
     onEvaluate: (String) -> Unit,
+    onToggleBreakpoint: (String, Int) -> Unit = { _, _ -> },
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -106,6 +107,36 @@ fun DebugPanel(
                 lastResult = state.evaluationResult,
                 onEvaluate = onEvaluate,
             )
+
+            SectionTitle("断点")
+            val breakpointLines = state.breakpoints.lines
+            if (breakpointLines.isEmpty()) {
+                Hint("还没有断点：在 ⋮ 菜单点「切换断点（当前行）」")
+            } else {
+                breakpointLines.entries
+                    .sortedBy { it.key }
+                    .forEach { (path, lines) ->
+                        val shortPath = path.substringAfterLast('/')
+                        lines.sorted().forEach { line ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "● $shortPath:${line + 1}",
+                                    color = IdeaColors.Error,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                                Spacer(Modifier.weight(1f))
+                                TextButton(onClick = { onToggleBreakpoint(path, line) }) {
+                                    Text("移除", fontSize = 10.sp, color = IdeaColors.TextDim)
+                                }
+                            }
+                        }
+                    }
+            }
 
             SectionTitle("程序输出")
             if (state.output.isEmpty() && state.log.isEmpty()) {
