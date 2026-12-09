@@ -1,42 +1,18 @@
-# CI：按自定义前缀编译 Android 工具链
+﻿# CI 相关文件
 
-APK 里要带 clang / CPython / JDK / LLDB，这些二进制里**写死了安装前缀**。
-Termux 官方包的路径是 `/data/data/com.termux/files/usr`，我们的应用是
-`/data/data/com.cpanoe.androidide/files/usr`（更长），没法原地改字符串，
-所以必须用 [termux-packages](https://github.com/termux/termux-packages) 的构建系统
-按我们的包名重新编一遍。
+- `build-packages.txt`：人读的包列表说明（真正生效的列表在 `.github/workflows/toolchain.yml` 的 matrix 里）。
+- `sources/`：某些上游源站会对 GitHub Actions 出口 IP 返回 454/403，导致下载失败。把这类源码包放在这里，
+  并在工作流里把对应 recipe 的 `TERMUX_PKG_SRCURL` 改写成 `file:///home/builder/termux-packages/ci/sources/<文件名>`。
+  sha256 校验仍然按配方里的值，等价于官方源。
+  - `libedit-20260512-3.1.tar.gz`：`https://thrysoee.dk/editline/` 对 CI 返回 454（2026-12-09）。
 
-## 怎么触发
+## 三组构建
 
-改 `ci/build-packages.txt`（一行一个包名）然后 push 到 `main` 即可，
-`.github/workflows/toolchain.yml` 会自动跑。也可以在 Actions 页面手动
-`workflow_dispatch`，用 `packages` 输入临时指定。
+| 组 | 包 | 产出 |
+| --- | --- | --- |
+| python | libandroid-support zlib openssl libbz2 libexpat libffi liblzma libsqlite libcrypt gdbm libandroid-posix-semaphore ncurses readline zstd python | `prefix-python.tar.gz` |
+| java | libsndfile pulseaudio openjdk-21 | `prefix-java.tar.gz` |
+| llvm | libllvm（clang/clangd/lld/lldb 都在里面） | `prefix-llvm.tar.gz` |
 
-## 产出
-
-GitHub Release `toolchain` 下：
-
-- `prefix-<slug>.tar.gz`：解压出来是 `usr/...`，就是 APK 里要带的那棵树
-- `manifest-<slug>.json`：包列表、termux-packages 提交号、sha256、大小
-
-## 为什么只改一行
-
-`termux-packages/scripts/properties.sh` 里所有路径都由
-`TERMUX_APP__PACKAGE_NAME` 派生：
-
-```
-TERMUX_APP__DATA_DIR=/data/data/$TERMUX_APP__PACKAGE_NAME
-TERMUX__ROOTFS=$TERMUX_APP__DATA_DIR/files
-TERMUX__PREFIX=$TERMUX__ROOTFS/usr
-```
-
-官方文档明确列了这些变量“允许 fork 时修改”。工作流里会断言
-派生出来的前缀确实等于 `/data/data/com.cpanoe.androidide/files/usr`，
-不等于就直接失败，避免编出一堆路径不对的包。
-
-## 注意
-
-- **不要**加 `-i` / `-I` 参数：那会从 Termux 仓库下载 `com.termux` 前缀的依赖包。
-  不加时依赖会一起从源码编译，慢但路径正确。
-- 一次编译的依赖树很大（openjdk-21 会连带编几十个包），单次要几十分钟到几小时，
-  所以先用 `zlib` 验证流水线，再逐个上大包。
+注意：`-i` 参数会被忽略（日志原文：`Ignoring -i option to download dependencies since repo package name (com.termux) does not equal app package name (com.cpanoe.androidide)`），
+所以所有依赖都会从源码编，包列表必须列全。
