@@ -49,6 +49,12 @@ jobs:
           - group: java
             install_deps: "true"
             packages: openjdk-21
+          # C/C++：clang/clangd/lld/lldb 全部由 termux 的 libllvm 配方产出（LLVM 21.1.8，
+          # 内置 target 为 aarch64，clangd 在 clang-tools-extra 里，LLDB_ENABLE_PYTHON=ON）。
+          # 依赖（libc++ / libffi / libxml2 / ncurses / zlib / zstd）用预编译包，编译时间已经很长。
+          - group: llvm
+            install_deps: "true"
+            packages: libllvm
 
     name: toolchain-${{ matrix.group }}
 
