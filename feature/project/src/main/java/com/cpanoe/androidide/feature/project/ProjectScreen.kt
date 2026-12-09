@@ -117,6 +117,10 @@ fun ProjectScreen(
     var editorRef by remember { mutableStateOf<io.github.rosemoe.sora.widget.CodeEditor?>(null) }
     var pendingSeek by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var references by remember { mutableStateOf<List<LspLocation>?>(null) }
+    var searchVisible by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchHits by remember { mutableStateOf<List<ProjectSearchHit>?>(null) }
+    var searchRunning by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -235,6 +239,10 @@ fun ProjectScreen(
                             }
                         }
                     }
+                },
+                onSearchInProject = {
+                    showMenu = false
+                    searchVisible = true
                 },
             )
 
@@ -423,6 +431,30 @@ fun ProjectScreen(
             },
         )
     }
+
+    if (searchVisible) {
+        SearchInProjectDialog(
+            query = searchQuery,
+            running = searchRunning,
+            hits = searchHits,
+            onQueryChange = { searchQuery = it },
+            onSearch = {
+                val query = searchQuery
+                if (query.isBlank()) return@SearchInProjectDialog
+                searchRunning = true
+                scope.launch {
+                    searchHits = viewModel.searchInProject(query)
+                    searchRunning = false
+                }
+            },
+            onDismiss = { searchVisible = false },
+            onPick = { hit ->
+                searchVisible = false
+                viewModel.openFile(hit.path)
+                pendingSeek = hit.line to 0
+            },
+        )
+    }
 }
 
 /** 查找引用结果：IDEA 里是一个底部列表，这里先用对话框，点一行就跳过去。 */
@@ -458,6 +490,86 @@ private fun ReferencesDialog(
             }
         },
         confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
+}
+
+/**
+ * 在项目中查找：纯文本、大小写不敏感，扫的是项目目录下的真实文件（见 ViewModel.searchInProject）。
+ *
+ * 和「查找引用」的区别：那个依赖语言服务器、只认符号；这个不依赖任何外部进程。
+ */
+@Composable
+private fun SearchInProjectDialog(
+    query: String,
+    running: Boolean,
+    hits: List<ProjectSearchHit>?,
+    onQueryChange: (String) -> Unit,
+    onSearch: () -> Unit,
+    onDismiss: () -> Unit,
+    onPick: (ProjectSearchHit) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = IdeaColors.Panel,
+        title = {
+            Text("在项目中查找", color = IdeaColors.Text, fontSize = 15.sp)
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    placeholder = { Text("要查找的文本", color = IdeaColors.TextDim, fontSize = 13.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                when {
+                    running -> Text("搜索中…", color = IdeaColors.TextDim, fontSize = 12.sp)
+                    hits == null -> Text(
+                        "输入内容后点「查找」。会跳过 build 目录与二进制文件。",
+                        color = IdeaColors.TextDim,
+                        fontSize = 12.sp,
+                    )
+                    hits.isEmpty() -> Text("没有匹配", color = IdeaColors.Warning, fontSize = 12.sp)
+                    else -> Text("${hits.size} 处匹配", color = IdeaColors.Success, fontSize = 12.sp)
+                }
+                if (hits != null && hits.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                        items(hits) { hit ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPick(hit) }
+                                    .padding(vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = "${hit.path}:${hit.line + 1}",
+                                    color = IdeaColors.Command,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                                Text(
+                                    text = hit.preview,
+                                    color = IdeaColors.Text,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onSearch) { Text("查找") }
+        },
+        dismissButton = {
             TextButton(onClick = onDismiss) { Text("关闭") }
         },
     )
@@ -545,6 +657,7 @@ private fun ProjectToolbar(
     onToggleBreakpoint: () -> Unit,
     onGotoDefinition: () -> Unit,
     onFindReferences: () -> Unit,
+    onSearchInProject: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -629,6 +742,10 @@ private fun ProjectToolbar(
                         )
                     },
                     onClick = onToggleDebug,
+                )
+                DropdownMenuItem(
+                    text = { Text("在项目中查找…", color = IdeaColors.Text, fontSize = 13.sp) },
+                    onClick = onSearchInProject,
                 )
                 DropdownMenuItem(
                     text = { Text("导出项目为 zip", color = IdeaColors.Text, fontSize = 13.sp) },

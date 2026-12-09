@@ -31,6 +31,13 @@ data class OpenFile(
     val dirty: Boolean,
 )
 
+/** 「在项目中查找」的一条命中：哪个文件、第几行、那行长什么样。 */
+data class ProjectSearchHit(
+    val path: String,
+    val line: Int,
+    val preview: String,
+)
+
 data class ProjectScreenUiState(
     val project: Project? = null,
     val entries: List<ProjectEntry> = emptyList(),
@@ -338,6 +345,34 @@ class ProjectFilesViewModel(
         file.path.substring(rootPath.length).replace(java.io.File.separatorChar, '/')
     }.getOrNull()
 
+    /**
+     * 在项目内做纯文本查找（不依赖语言服务器）。
+     *
+     * 用于「在项目中查找」：跳过 build 目录与二进制/超大文件，单文件上限 512KB，
+     * 结果最多 [limit] 条，避免在大项目上把内存吃光。
+     */
+    suspend fun searchInProject(query: String, limit: Int = 200): List<ProjectSearchHit> =
+        withContext(Dispatchers.IO) {
+            if (query.isBlank()) return@withContext emptyList()
+            val needle = query.lowercase()
+            val hits = mutableListOf<ProjectSearchHit>()
+            val entries = repository.listEntries(projectId)
+            for (entry in entries) {
+                if (entry.isDirectory) continue
+                if (entry.path.split('/').any { it == "build" || it.startsWith(".") }) continue
+                if (entry.sizeBytes > MAX_SEARCH_FILE_BYTES) continue
+                val content = runCatching { repository.readFile(projectId, entry.path) }.getOrNull() ?: continue
+                if (content.indexOf('\u0000') >= 0) continue
+                content.lineSequence().forEachIndexed { index, line ->
+                    if (line.lowercase().contains(needle)) {
+                        hits += ProjectSearchHit(entry.path, index, line.trimStart().take(200))
+                        if (hits.size >= limit) return@withContext hits
+                    }
+                }
+            }
+            hits
+        }
+
     override fun onCleared() {
         lsp?.stopAsync()
         super.onCleared()
@@ -389,6 +424,9 @@ class ProjectFilesViewModel(
 
     companion object {
         private const val AUTO_SAVE_DELAY_MS = 600L
+
+        /** 「在项目中查找」时单个文件的上限：超过就跳过，避免把大文件整个读进内存。 */
+        private const val MAX_SEARCH_FILE_BYTES = 512L * 1024L
 
         fun factory(
             repository: ProjectRepository,
