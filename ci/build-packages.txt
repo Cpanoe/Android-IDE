@@ -1,11 +1,11 @@
 # 要编译的 termux 包，一行一个。改这个文件并 push 就会触发一次构建。
-# 产物在 GitHub Release `toolchain` 里（prefix-<slug>.tar.gz）。
+# 产物在 GitHub Release `toolchain` 里（prefix-<slug>.tar.gz + manifest-<slug>.json + build-<run>.log）。
 #
 # 建议顺序（从小到大验证流水线）：
-#   zlib                 —— 最小包，验证「改前缀 + docker 构建 + 打包 + 上传」整条链路
-#   python               —— CPython + 依赖
-#   openjdk-21           —— JDK 21（javac + JVM）
-#   clang, lldb, clangd  —— C/C++ 编译与调试
-#   nodejs               —— LSP/DAP 服务器运行环境
-
-zlib
+#   zlib        —— 最小包，已跑通「改前缀 + docker 构建 + 打包 + 上传」整条链路
+#   python      —— CPython（含 ssl/sqlite 等模块）
+#   openjdk-21  —— JDK 21（javac + JVM）
+#   nodejs      —— 部分 LSP/DAP 服务器依赖
+#   clang/lldb  —— C/C++ 编译器与调试器（配方不在 termux-packages master，待单独处理）
+python
+openjdk-21

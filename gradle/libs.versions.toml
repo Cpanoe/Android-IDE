@@ -7,6 +7,7 @@ lifecycle = "2.10.0"
 navigationCompose = "2.9.8"
 composeBom = "2025.12.01"
 coroutines = "1.10.2"
+soraEditor = "0.23.6"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -22,6 +23,12 @@ androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "u
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+
+# Sora Editor：代码编辑器内核（文本模型、行号、缩进、括号匹配、折叠、选择）。
+# 注意它同时是一个 Android View，需要在 Compose 里用 AndroidView 承载。
+sora-editor = { group = "io.github.Rosemoe.sora-editor", name = "editor", version.ref = "soraEditor" }
+# TextMate 语法引擎：把 .tmLanguage.json 语法解析成高亮 span，Java/C/C++/Python 共用一套机制。
+sora-language-textmate = { group = "io.github.Rosemoe.sora-editor", name = "language-textmate", version.ref = "soraEditor" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -30,6 +30,7 @@ kotlin {
 
 dependencies {
     implementation(project(":core:data"))
+    implementation(project(":feature:code"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

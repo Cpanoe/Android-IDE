@@ -83,9 +83,17 @@ jobs:
       - name: 编译
         run: |
           set -eux
+          mkdir -p out
           cd termux-packages
-          CI=true ./scripts/run-docker.sh ./build-package.sh -a aarch64 -C $PACKAGE_LIST
-          ls -la output || true
+          # -i：从 termux 官方仓库下载依赖并解包进我们的前缀（否则 python/openjdk 这类包会缺头文件）
+          # 依赖的 .pc / *.cmake 里仍写着 com.termux 的绝对路径，编译前统一改成我们的前缀
+          set +e
+          CI=true ./scripts/run-docker.sh bash -lc './build-package.sh -a aarch64 -i -C '"$PACKAGE_LIST"' 2>&1' > ../out/build.log 2>&1
+          rc=$?
+          set -e
+          echo "build exit code: $rc"
+          tail -n 80 ../out/build.log || true
+          exit $rc
 
       - name: 打包成 prefix.tar.gz
         run: |
@@ -139,12 +147,17 @@ jobs:
               --notes "termux-packages 针对 com.cpanoe.androidide 前缀重编的工具链产物，供 APK 打包使用。"
           gh release upload toolchain out/*.tar.gz out/manifest-*.json --repo "$GITHUB_REPOSITORY" --clobber
 
-      - name: 失败时也保留日志
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-logs
-          path: |
-            termux-packages/output/*.log
-          if-no-files-found: ignore
-          retention-days: 7
+      - name: 编译日志上传到 Release（公开可读，方便本地排查）
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eux
+          gh release view toolchain --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create toolchain --repo "$GITHUB_REPOSITORY" \
+              --title "Bundled toolchain" \
+              --notes "termux-packages 针对 com.cpanoe.androidide 前缀重编的工具链产物，供 APK 打包使用。"
+          if [ -f out/build.log ]; then
+            cp out/build.log "out/build-${GITHUB_RUN_ID}.log"
+            gh release upload toolchain "out/build-${GITHUB_RUN_ID}.log" --repo "$GITHUB_REPOSITORY" --clobber
+          fi

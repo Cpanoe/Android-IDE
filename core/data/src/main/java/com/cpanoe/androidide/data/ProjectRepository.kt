@@ -81,7 +81,7 @@ class ProjectRepository(private val projectsRoot: File) {
         if (!root.isDirectory) return emptyList()
         val entries = mutableListOf<ProjectEntry>()
         root.walkTopDown()
-            .onEnter { it != root }
+            .filter { it != root }
             .forEach { file ->
                 val relative = file.relativeTo(root).invariantSeparatorsPath
                 entries += ProjectEntry(
