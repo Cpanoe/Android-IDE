@@ -103,6 +103,60 @@ class ProjectRepository(private val projectsRoot: File) {
         file.writeText(content)
     }
 
+    /** 新建文件；已存在时抛 IllegalArgumentException。返回规范化后的相对路径。 */
+    fun createFile(id: String, relativePath: String, content: String = ""): String {
+        val safe = validateRelativePath(relativePath)
+        val file = fileInProject(id, safe)
+        if (file.exists()) throw IllegalArgumentException("已经存在同名文件或目录：$safe")
+        file.parentFile?.mkdirs()
+        file.writeText(content)
+        return safe
+    }
+
+    /** 新建目录；已存在时抛 IllegalArgumentException。 */
+    fun createDirectory(id: String, relativePath: String): String {
+        val safe = validateRelativePath(relativePath)
+        val dir = fileInProject(id, safe)
+        if (dir.exists()) throw IllegalArgumentException("已经存在同名文件或目录：$safe")
+        if (!dir.mkdirs()) throw IllegalStateException("无法创建目录：$safe")
+        return safe
+    }
+
+    /** 重命名或移动（跨目录也行）。 */
+    fun renamePath(id: String, from: String, to: String): String {
+        val source = fileInProject(id, validateRelativePath(from))
+        val target = fileInProject(id, validateRelativePath(to))
+        require(source.exists()) { "文件不存在：$from" }
+        require(!target.exists()) { "目标已存在：$to" }
+        target.parentFile?.mkdirs()
+        if (!source.renameTo(target)) {
+            // 极少数情况下 renameTo 会失败（比如跨文件系统），退化为复制 + 删除
+            source.copyRecursively(target, overwrite = false)
+            source.deleteRecursively()
+        }
+        return validateRelativePath(to)
+    }
+
+    /** 删除文件或整个目录。 */
+    fun deletePath(id: String, relativePath: String) {
+        val target = fileInProject(id, validateRelativePath(relativePath))
+        if (!target.exists()) return
+        if (target.isDirectory) target.deleteRecursively() else target.delete()
+    }
+
+    fun pathExists(id: String, relativePath: String): Boolean =
+        runCatching { fileInProject(id, validateRelativePath(relativePath)).exists() }.getOrDefault(false)
+
+    private fun validateRelativePath(path: String): String {
+        val normalized = path.trim().replace('\\', '/').trim('/')
+        require(normalized.isNotEmpty()) { "路径不能为空" }
+        require(!normalized.split('/').any { it.isEmpty() || it == "." || it == ".." }) {
+            "路径不合法：$path"
+        }
+        require(normalized.length <= 200) { "路径太长：$path" }
+        return normalized
+    }
+
     private fun fileInProject(id: String, relativePath: String): File {
         val root = projectDir(id).canonicalFile
         val target = File(root, relativePath).canonicalFile

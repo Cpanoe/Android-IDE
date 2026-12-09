@@ -164,6 +164,98 @@ class ProjectFilesViewModel(
         _state.update { it.copy(errorMessage = null) }
     }
 
+    /** 新建文件；[parentDir] 为空表示项目根目录。 */
+    fun createFile(parentDir: String?, name: String) {
+        val path = joinPath(parentDir, name)
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.createFile(projectId, path) } }
+                .onSuccess { created ->
+                    refreshEntries()
+                    openFile(created)
+                }
+                .onFailure { showError(it, "新建文件失败") }
+        }
+    }
+
+    /** 新建目录。 */
+    fun createDirectory(parentDir: String?, name: String) {
+        val path = joinPath(parentDir, name)
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.createDirectory(projectId, path) } }
+                .onSuccess { refreshEntries() }
+                .onFailure { showError(it, "新建目录失败") }
+        }
+    }
+
+    /** 同级重命名（重命名目录时，已打开的该目录下的标签页跟着改路径）。 */
+    fun rename(path: String, newName: String) {
+        val parent = path.substringBeforeLast('/', "")
+        val target = joinPath(parent.ifEmpty { null }, newName)
+        if (target == path) return
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.renamePath(projectId, path, target) } }
+                .onSuccess {
+                    _state.update { state ->
+                        state.copy(
+                            openFiles = state.openFiles.map { file ->
+                                when {
+                                    file.path == path -> file.copy(path = target, name = visibleName(target))
+                                    file.path.startsWith("$path/") ->
+                                        file.copy(path = target + file.path.removePrefix(path))
+                                    else -> file
+                                }
+                            },
+                            activePath = when {
+                                state.activePath == path -> target
+                                state.activePath?.startsWith("$path/") == true ->
+                                    target + state.activePath.removePrefix(path)
+                                else -> state.activePath
+                            },
+                        )
+                    }
+                    refreshEntries()
+                }
+                .onFailure { showError(it, "重命名失败") }
+        }
+    }
+
+    /** 删除文件或目录（目录会连带删掉里面所有文件与标签页）。 */
+    fun delete(path: String) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { repository.deletePath(projectId, path) } }
+                .onSuccess {
+                    saveJobs.keys.filter { it == path || it.startsWith("$path/") }.forEach { key ->
+                        saveJobs.remove(key)?.cancel()
+                    }
+                    _state.update { state ->
+                        val remaining = state.openFiles.filterNot {
+                            it.path == path || it.path.startsWith("$path/")
+                        }
+                        state.copy(
+                            openFiles = remaining,
+                            activePath = remaining.firstOrNull { it.path == state.activePath }?.path
+                                ?: remaining.lastOrNull()?.path,
+                        )
+                    }
+                    refreshEntries()
+                }
+                .onFailure { showError(it, "删除失败") }
+        }
+    }
+
+    fun parentOf(path: String?): String? = path?.substringBeforeLast('/', "")?.ifEmpty { null }
+
+    private fun joinPath(parentDir: String?, name: String): String {
+        val trimmed = name.trim().replace('\\', '/').trim('/')
+        return if (parentDir.isNullOrEmpty()) trimmed else "$parentDir/$trimmed"
+    }
+
+    private fun visibleName(path: String): String = path.substringAfterLast('/')
+
+    private fun showError(throwable: Throwable, fallback: String) {
+        _state.update { it.copy(errorMessage = throwable.message ?: fallback) }
+    }
+
     private suspend fun persist(path: String, content: String) {
         runCatching { withContext(Dispatchers.IO) { repository.writeFile(projectId, path, content) } }
             .onSuccess {

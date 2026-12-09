@@ -2,6 +2,7 @@ package com.cpanoe.androidide.feature.project
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,13 +23,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,9 +44,12 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -81,6 +90,7 @@ fun ProjectScreen(
     val runState by runController.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val toolchain = remember(runState.exitCode, runState.running) { runController.status() }
+    var treeDialog by remember { mutableStateOf<TreeDialog?>(null) }
 
     LaunchedEffect(state.errorMessage) {
         val message = state.errorMessage
@@ -124,6 +134,11 @@ fun ProjectScreen(
                     activePath = state.activePath,
                     modifier = Modifier.width(168.dp).fillMaxHeight(),
                     onOpenFile = viewModel::openFile,
+                    onNewEntry = { parentDir, directory ->
+                        treeDialog = TreeDialog.NewEntry(parentDir, directory)
+                    },
+                    onRename = { entry -> treeDialog = TreeDialog.Rename(entry) },
+                    onDelete = { entry -> treeDialog = TreeDialog.Delete(entry) },
                 )
                 VerticalDivider(color = IdeaColors.Border)
 
@@ -170,6 +185,59 @@ fun ProjectScreen(
 
             StatusBar(project = state.project, activeFile = state.activeFile)
         }
+    }
+
+    when (val dialog = treeDialog) {
+        is TreeDialog.NewEntry -> NameDialog(
+            title = if (dialog.directory) "新建目录" else "新建文件",
+            initial = "",
+            confirmLabel = "创建",
+            description = if (dialog.parentDir.isNullOrEmpty()) "位置：项目根目录" else "位置：${dialog.parentDir}",
+            onDismiss = { treeDialog = null },
+            onConfirm = { name ->
+                if (dialog.directory) {
+                    viewModel.createDirectory(dialog.parentDir, name)
+                } else {
+                    viewModel.createFile(dialog.parentDir, name)
+                }
+                treeDialog = null
+            },
+        )
+
+        is TreeDialog.Rename -> NameDialog(
+            title = "重命名",
+            initial = dialog.entry.name,
+            confirmLabel = "确定",
+            description = "当前路径：${dialog.entry.path}",
+            onDismiss = { treeDialog = null },
+            onConfirm = { name ->
+                viewModel.rename(dialog.entry.path, name)
+                treeDialog = null
+            },
+        )
+
+        is TreeDialog.Delete -> AlertDialog(
+            onDismissRequest = { treeDialog = null },
+            containerColor = IdeaColors.Panel,
+            title = { Text("删除", color = IdeaColors.Text, fontSize = 15.sp) },
+            text = {
+                Text(
+                    text = "确定删除 ${dialog.entry.path}" +
+                        if (dialog.entry.isDirectory) " 及其全部内容？" else " ？",
+                    color = IdeaColors.TextDim,
+                    fontSize = 12.sp,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.delete(dialog.entry.path)
+                    treeDialog = null
+                }) { Text("删除", color = IdeaColors.Error) }
+            },
+            dismissButton = { TextButton(onClick = { treeDialog = null }) { Text("取消") } },
+        )
+
+        null -> Unit
     }
 }
 
@@ -241,48 +309,179 @@ private fun LanguageBadge(language: ProjectLanguage) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun FileTreePane(
     entries: List<ProjectEntry>,
     activePath: String?,
     modifier: Modifier = Modifier,
     onOpenFile: (String) -> Unit,
+    onNewEntry: (parentDir: String?, directory: Boolean) -> Unit,
+    onRename: (ProjectEntry) -> Unit,
+    onDelete: (ProjectEntry) -> Unit,
 ) {
+    var headerMenu by remember { mutableStateOf(false) }
+    var menuPath by remember { mutableStateOf<String?>(null) }
+
     Column(modifier = modifier.background(IdeaColors.Panel)) {
-        Text(
-            text = "项目",
-            color = IdeaColors.TextDim,
-            fontSize = 10.sp,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-        )
-        LazyColumn {
-            items(entries, key = { it.path }) { entry ->
-                val depth = entry.path.count { it == '/' }
-                val selected = entry.path == activePath
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(if (selected) IdeaColors.Selection else Color.Transparent)
-                        .clickable(enabled = !entry.isDirectory) { onOpenFile(entry.path) }
-                        .padding(start = (8 + depth * 10).dp, top = 5.dp, bottom = 5.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "项目",
+                color = IdeaColors.TextDim,
+                fontSize = 10.sp,
+            )
+            Spacer(Modifier.weight(1f))
+            Box {
+                IconButton(
+                    onClick = { headerMenu = true },
+                    modifier = Modifier.width(28.dp).height(28.dp),
                 ) {
-                    Text(
-                        text = if (entry.isDirectory) "▸ " else "  ",
-                        color = IdeaColors.TextDim,
-                        fontSize = 11.sp,
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = "新建",
+                        tint = IdeaColors.TextDim,
+                        modifier = Modifier.width(16.dp),
                     )
-                    Text(
-                        text = entry.name,
-                        color = if (entry.isDirectory) IdeaColors.Warning else IdeaColors.Text,
-                        fontSize = 12.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                }
+                DropdownMenu(
+                    expanded = headerMenu,
+                    onDismissRequest = { headerMenu = false },
+                    containerColor = IdeaColors.Panel,
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("新建文件", fontSize = 12.sp) },
+                        onClick = { headerMenu = false; onNewEntry(null, false) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("新建目录", fontSize = 12.sp) },
+                        onClick = { headerMenu = false; onNewEntry(null, true) },
                     )
                 }
             }
         }
+        LazyColumn {
+            items(entries, key = { it.path }) { entry ->
+                val depth = entry.path.count { it == '/' }
+                val selected = entry.path == activePath
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (selected) IdeaColors.Selection else Color.Transparent)
+                            .combinedClickable(
+                                onClick = { if (!entry.isDirectory) onOpenFile(entry.path) },
+                                onLongClick = { menuPath = entry.path },
+                            )
+                            .padding(start = (8 + depth * 10).dp, top = 5.dp, bottom = 5.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (entry.isDirectory) "▸ " else "  ",
+                            color = IdeaColors.TextDim,
+                            fontSize = 11.sp,
+                        )
+                        Text(
+                            text = entry.name,
+                            color = if (entry.isDirectory) IdeaColors.Warning else IdeaColors.Text,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuPath == entry.path,
+                        onDismissRequest = { menuPath = null },
+                        containerColor = IdeaColors.Panel,
+                    ) {
+                        if (entry.isDirectory) {
+                            DropdownMenuItem(
+                                text = { Text("在此新建文件", fontSize = 12.sp) },
+                                onClick = {
+                                    menuPath = null
+                                    onNewEntry(entry.path, false)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("在此新建目录", fontSize = 12.sp) },
+                                onClick = {
+                                    menuPath = null
+                                    onNewEntry(entry.path, true)
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("重命名", fontSize = 12.sp) },
+                            onClick = {
+                                menuPath = null
+                                onRename(entry)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("删除", fontSize = 12.sp, color = IdeaColors.Error) },
+                            onClick = {
+                                menuPath = null
+                                onDelete(entry)
+                            },
+                        )
+                    }
+                }
+            }
+        }
     }
+}
+
+/** 文件树弹窗的四种形态。 */
+private sealed interface TreeDialog {
+    data class NewEntry(val parentDir: String?, val directory: Boolean) : TreeDialog
+    data class Rename(val entry: ProjectEntry) : TreeDialog
+    data class Delete(val entry: ProjectEntry) : TreeDialog
+}
+
+@Composable
+private fun NameDialog(
+    title: String,
+    initial: String,
+    confirmLabel: String,
+    description: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var value by remember(initial) { mutableStateOf(initial) }
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = IdeaColors.Panel,
+        title = { Text(title, color = IdeaColors.Text, fontSize = 15.sp) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = IdeaColors.Text,
+                        fontSize = 14.sp,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(description, color = IdeaColors.TextDim, fontSize = 11.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(value) }, enabled = value.isNotBlank()) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 @Composable

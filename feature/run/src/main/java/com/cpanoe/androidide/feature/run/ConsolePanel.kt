@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -17,8 +16,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.cpanoe.androidide.uikit.IdeaColors
@@ -44,7 +42,7 @@ import com.cpanoe.androidide.uikit.IdeaColors
 /**
  * IDEA 风格的「运行」工具窗口：上面是标题栏按钮，中间是输出，下面是标准输入。
  *
- * 输出是流式的（编译错误、程序 stdout/stderr 都会实时出现），停止按钮会杀掉整棵进程树。
+ * 输出是流式的：编译错误、程序 stdout/stderr 都会实时出现；停止按钮会杀掉整棵进程树。
  */
 @Composable
 fun ConsolePanel(
@@ -66,7 +64,6 @@ fun ConsolePanel(
     }
 
     Column(modifier = modifier.background(IdeaColors.EditorBackground)) {
-        // 标题栏
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -106,7 +103,7 @@ fun ConsolePanel(
                 )
             }
             IconButton(onClick = onClear) {
-                Icon(Icons.Default.Clear, contentDescription = "清空", tint = IdeaColors.TextDim)
+                Icon(Icons.Default.Delete, contentDescription = "清空", tint = IdeaColors.TextDim)
             }
         }
 
@@ -119,7 +116,7 @@ fun ConsolePanel(
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("点击 ▶ 编译并运行当前项目", color = IdeaColors.TextDim, fontSize = 12.sp)
+                    Text("点击顶部 ▶ 编译并运行当前项目", color = IdeaColors.TextDim, fontSize = 12.sp)
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = "工具链：" + toolchain.summary(),
@@ -202,6 +199,3 @@ private fun RunController.Kind.color(): Color = when (this) {
     RunController.Kind.STDOUT -> IdeaColors.Text
     RunController.Kind.STDERR -> IdeaColors.Error
 }
-
-@Suppress("unused")
-private val hintOverflow = TextOverflow.Ellipsis
