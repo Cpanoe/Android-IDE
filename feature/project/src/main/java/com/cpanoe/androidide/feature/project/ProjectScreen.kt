@@ -70,6 +70,8 @@ import com.cpanoe.androidide.data.model.ProjectEntry
 import com.cpanoe.androidide.data.model.ProjectLanguage
 import com.cpanoe.androidide.feature.code.CodeEditorPane
 import com.cpanoe.androidide.feature.code.triggerCompletion
+import com.cpanoe.androidide.feature.debug.DebugPanel
+import com.cpanoe.androidide.feature.debug.DebugViewModel
 import com.cpanoe.androidide.feature.run.ConsolePanel
 import com.cpanoe.androidide.feature.run.RunController
 import com.cpanoe.androidide.uikit.IdeaColors
@@ -94,10 +96,12 @@ import kotlinx.coroutines.launch
 fun ProjectScreen(
     viewModel: ProjectFilesViewModel,
     runController: RunController,
+    debugViewModel: DebugViewModel,
     onBack: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val runState by runController.state.collectAsStateWithLifecycle()
+    val debugState by debugViewModel.ui.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val toolchain = remember(runState.exitCode, runState.running) { runController.status() }
@@ -105,6 +109,7 @@ fun ProjectScreen(
     var showMenu by remember { mutableStateOf(false) }
     var findVisible by remember { mutableStateOf(false) }
     var settingsVisible by remember { mutableStateOf(false) }
+    var debugVisible by remember { mutableStateOf(false) }
     var editorRef by remember { mutableStateOf<io.github.rosemoe.sora.widget.CodeEditor?>(null) }
     val context = LocalContext.current
 
@@ -168,6 +173,30 @@ fun ProjectScreen(
                     settingsVisible = true
                 },
                 onComplete = { editorRef?.triggerCompletion() },
+                debugVisible = debugVisible,
+                onToggleDebug = {
+                    debugVisible = !debugVisible
+                    if (debugVisible) {
+                        viewModel.saveNow()
+                        viewModel.showConsole()
+                    }
+                },
+                onToggleBreakpoint = {
+                    val active = state.activeFile
+                    if (active == null) {
+                        scope.launch { snackbarHostState.showSnackbar("先在左侧打开一个文件") }
+                    } else {
+                        debugViewModel.toggleBreakpoint(active.path, state.cursorLine + 1)
+                        debugVisible = true
+                        val nowSet = debugViewModel.isBreakpointAt(active.path, state.cursorLine + 1)
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (nowSet) "已在第 ${state.cursorLine + 1} 行设置断点"
+                                else "已取消第 ${state.cursorLine + 1} 行的断点",
+                            )
+                        }
+                    }
+                },
             )
 
             HorizontalDivider(color = IdeaColors.Border)
@@ -218,7 +247,23 @@ fun ProjectScreen(
                 }
             }
 
-            if (state.consoleVisible) {
+            if (debugVisible) {
+                HorizontalDivider(color = IdeaColors.Border)
+                DebugPanel(
+                    state = debugState,
+                    onStart = debugViewModel::startDebug,
+                    onStop = debugViewModel::stopDebug,
+                    onResume = debugViewModel::resume,
+                    onPause = debugViewModel::pause,
+                    onStepOver = debugViewModel::stepOver,
+                    onStepInto = debugViewModel::stepInto,
+                    onStepOut = debugViewModel::stepOut,
+                    onSelectFrame = debugViewModel::selectFrame,
+                    onEvaluate = debugViewModel::evaluate,
+                    onClear = debugViewModel::clearOutput,
+                    modifier = Modifier.fillMaxWidth().height(300.dp),
+                )
+            } else if (state.consoleVisible) {
                 HorizontalDivider(color = IdeaColors.Border)
                 ConsolePanel(
                     state = runState,
@@ -388,6 +433,9 @@ private fun ProjectToolbar(
     onExport: () -> Unit,
     onOpenSettings: () -> Unit,
     onComplete: () -> Unit,
+    debugVisible: Boolean,
+    onToggleDebug: () -> Unit,
+    onToggleBreakpoint: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -430,6 +478,13 @@ private fun ProjectToolbar(
         IconButton(onClick = onComplete) {
             Text("补全", color = IdeaColors.TextDim, fontSize = 11.sp)
         }
+        TextButton(onClick = onToggleDebug) {
+            Text(
+                text = "调试",
+                color = if (debugVisible) IdeaColors.Accent else IdeaColors.TextDim,
+                fontSize = 11.sp,
+            )
+        }
         IconButton(onClick = onToggleConsole) {
             Icon(
                 if (consoleVisible) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
@@ -449,6 +504,10 @@ private fun ProjectToolbar(
                 DropdownMenuItem(
                     text = { Text("运行配置…", color = IdeaColors.Text, fontSize = 13.sp) },
                     onClick = onOpenSettings,
+                )
+                DropdownMenuItem(
+                    text = { Text("切换断点（当前行）", color = IdeaColors.Text, fontSize = 13.sp) },
+                    onClick = onToggleBreakpoint,
                 )
                 DropdownMenuItem(
                     text = { Text("导出项目为 zip", color = IdeaColors.Text, fontSize = 13.sp) },

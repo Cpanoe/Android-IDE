@@ -1,0 +1,263 @@
+package com.cpanoe.androidide.services.dap
+
+import android.util.Log
+import com.cpanoe.androidide.services.protocol.JsonRpcConnection
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.InputStream
+import java.io.OutputStream
+
+/**
+ * 最小可用的 DAP（Debug Adapter Protocol）客户端。
+ *
+ * 报文分帧和序号管理与 LSP 完全一致（`Content-Length` 头 + JSON body），
+ * 差别只在字段名：请求参数叫 `arguments`，响应和事件体叫 `body`。
+ * 这些差异通过 [JsonRpcConnection] 的构造参数处理，不重复实现传输层。
+ */
+class DapClient(
+    initialState: DapState = DapState.Stopped,
+) {
+    var onState: ((DapState) -> Unit)? = null
+    var onOutput: ((category: String, text: String) -> Unit)? = null
+    var onStopped: ((reason: String, threadId: Int?) -> Unit)? = null
+    var onContinued: ((threadId: Int?) -> Unit)? = null
+    var onLog: ((String) -> Unit)? = null
+
+    private var connection: JsonRpcConnection? = null
+    private var state: DapState = initialState
+    private val initialized = CompletableDeferred<Unit>()
+
+    private fun setState(next: DapState) {
+        state = next
+        onState?.invoke(next)
+    }
+
+    fun currentState(): DapState = state
+
+    /** 接上一个已经准备好的双向流（stdio 或 socket 均可）。 */
+    fun attach(input: InputStream, output: OutputStream, name: String = "dap") {
+        val conn = JsonRpcConnection(
+            input = input,
+            output = output,
+            name = name,
+            paramsKey = "arguments",
+            resultKey = "body",
+            eventKey = "body",
+        )
+        connection = conn
+        conn.onNotification = ::handleNotification
+        conn.onClosed = {
+            if (state !is DapState.Terminated && state !is DapState.Failed) {
+                setState(DapState.Terminated(null))
+            }
+        }
+        conn.onLog = { line -> onLog?.invoke(line) }
+        conn.start()
+        setState(DapState.Starting("调试连接已建立"))
+    }
+
+    fun close() {
+        connection?.close()
+        connection = null
+    }
+
+    suspend fun request(command: String, arguments: JSONObject?, timeoutMs: Long = 15_000L): JSONObject? {
+        val conn = connection ?: run {
+            onLog?.invoke("调试尚未连接，忽略命令 $command")
+            return null
+        }
+        return conn.request(command, arguments, timeoutMs)
+    }
+
+    /** 握手：initialize → 等 initialized 事件 → setBreakpoints → configurationDone。 */
+    suspend fun initialize(clientName: String, breakpoints: Map<String, Set<Int>>): Boolean {
+        val args = JSONObject().apply {
+            put("clientID", "android-ide")
+            put("clientName", clientName)
+            put("adapterID", "debugpy")
+            put("pathFormat", "path")
+            put("linesStartAt1", true)
+            put("columnsStartAt1", true)
+            put("supportsVariableType", true)
+            put("supportsRunInTerminalRequest", false)
+        }
+        val result = request("initialize", args, timeoutMs = 20_000L)
+            ?: return fail("initialize 没有响应")
+        val capabilities = result.optJSONObject("capabilities")
+        onLog?.invoke("调试适配器能力：${capabilities?.keys()?.asSequence()?.joinToString(",") ?: "未知"}")
+        withTimeoutOrNull(5_000L) { initialized.await() }
+        applyBreakpoints(breakpoints)
+        configurationDone()
+        setState(DapState.Running("已开始调试"))
+        return true
+    }
+
+    suspend fun applyBreakpoints(breakpoints: Map<String, Set<Int>>) {
+        breakpoints.forEach { (path, lines) ->
+            val args = JSONObject().apply {
+                put(
+                    "source",
+                    JSONObject().apply {
+                        put("name", path.substringAfterLast('/'))
+                        put("path", path)
+                    },
+                )
+                put(
+                    "breakpoints",
+                    JSONArray().apply {
+                        lines.sorted().forEach { line -> put(JSONObject().put("line", line + 1)) }
+                    },
+                )
+                put("sourceModified", false)
+            }
+            val response = request("setBreakpoints", args, 10_000L)
+            val verified = response?.optJSONArray("breakpoints")
+            if (verified != null) {
+                onLog?.invoke("${path.substringAfterLast('/')}：${verified.length()} 个断点已提交")
+            }
+        }
+    }
+
+    suspend fun configurationDone() {
+        request("configurationDone", JSONObject(), 10_000L)
+    }
+
+    suspend fun threads(): List<DapThread> {
+        val response = request("threads", JSONObject(), 10_000L) ?: return emptyList()
+        val array = response.optJSONArray("threads") ?: return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(DapThread(item.optInt("id"), item.optString("name", "线程 ${item.optInt("id")}")))
+            }
+        }
+    }
+
+    suspend fun stackTrace(threadId: Int): List<DapStackFrame> {
+        val args = JSONObject().put("threadId", threadId).put("startFrame", 0).put("levels", 50)
+        val response = request("stackTrace", args, 10_000L) ?: return emptyList()
+        val array = response.optJSONArray("stackFrames") ?: return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(
+                    DapStackFrame(
+                        id = item.optInt("id"),
+                        name = item.optString("name", "<unknown>"),
+                        sourcePath = item.optJSONObject("source")?.optString("path"),
+                        line = item.optInt("line", 1),
+                        column = item.optInt("column", 1),
+                    ),
+                )
+            }
+        }
+    }
+
+    suspend fun scopes(frameId: Int): List<DapScope> {
+        val response = request("scopes", JSONObject().put("frameId", frameId), 10_000L) ?: return emptyList()
+        val array = response.optJSONArray("scopes") ?: return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(
+                    DapScope(
+                        name = item.optString("name", "scope"),
+                        variablesReference = item.optInt("variablesReference"),
+                        expensive = item.optBoolean("expensive", false),
+                    ),
+                )
+            }
+        }
+    }
+
+    suspend fun variables(reference: Int): List<DapVariable> {
+        val response = request("variables", JSONObject().put("variablesReference", reference), 10_000L)
+            ?: return emptyList()
+        val array = response.optJSONArray("variables") ?: return emptyList()
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                add(
+                    DapVariable(
+                        name = item.optString("name", ""),
+                        value = item.optString("value", ""),
+                        type = item.optString("type").ifBlank { null },
+                        variablesReference = item.optInt("variablesReference"),
+                    ),
+                )
+            }
+        }
+    }
+
+    suspend fun evaluate(expression: String, frameId: Int?): String? {
+        val args = JSONObject().apply {
+            put("expression", expression)
+            put("context", "repl")
+            if (frameId != null) put("frameId", frameId)
+        }
+        val response = request("evaluate", args, 10_000L) ?: return null
+        return response.optString("result").ifBlank { null }
+    }
+
+    suspend fun continueExecution(threadId: Int?) = runCommand("continue", threadId)
+
+    suspend fun pause(threadId: Int?) = runCommand("pause", threadId)
+
+    suspend fun stepOver(threadId: Int?) = runCommand("next", threadId)
+
+    suspend fun stepInto(threadId: Int?) = runCommand("stepIn", threadId)
+
+    suspend fun stepOut(threadId: Int?) = runCommand("stepOut", threadId)
+
+    private suspend fun runCommand(command: String, threadId: Int?) {
+        val args = JSONObject()
+        if (threadId != null) args.put("threadId", threadId)
+        request(command, args, 10_000L)
+    }
+
+    suspend fun disconnect(terminate: Boolean = true) {
+        request("disconnect", JSONObject().put("terminateDebuggee", terminate), 5_000L)
+        close()
+        setState(DapState.Terminated(null))
+    }
+
+    private fun fail(message: String): Boolean {
+        setState(DapState.Failed(message))
+        return false
+    }
+
+    private fun handleNotification(method: String, params: JSONObject?) {
+        if (params == null) {
+            onLog?.invoke("调试事件（无参数）：$method")
+            if (method == "initialized") initialized.complete(Unit)
+            return
+        }
+        when (method) {
+            "initialized" -> initialized.complete(Unit)
+            "stopped" -> {
+                val reason = params.optString("reason", "暂停")
+                val threadId = params.optInt("threadId").takeIf { it > 0 }
+                setState(DapState.Paused(reason, threadId))
+                onStopped?.invoke(reason, threadId)
+            }
+            "continued" -> {
+                setState(DapState.Running("继续运行中"))
+                onContinued?.invoke(params.optInt("threadId").takeIf { it > 0 })
+            }
+            "output" -> {
+                val category = params.optString("category", "stdout")
+                onOutput?.invoke(category, params.optString("output"))
+            }
+            "terminated" -> setState(DapState.Terminated(null))
+            "exited" -> setState(DapState.Terminated(params.optInt("exitCode").takeIf { params.has("exitCode") }))
+            "thread" -> Log.d(TAG, "thread event: ${params.optString("reason")}")
+            else -> onLog?.invoke("调试事件：$method")
+        }
+    }
+
+    companion object {
+        private const val TAG = "DapClient"
+    }
+}

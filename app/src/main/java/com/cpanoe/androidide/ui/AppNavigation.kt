@@ -8,6 +8,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.cpanoe.androidide.AppContainer
+import com.cpanoe.androidide.feature.debug.DebugViewModel
 import com.cpanoe.androidide.feature.project.ProjectFilesViewModel
 import com.cpanoe.androidide.feature.project.ProjectListViewModel
 import com.cpanoe.androidide.feature.project.ProjectListScreen
@@ -57,6 +58,13 @@ fun AndroidIdeNavHost(container: AppContainer) {
             ProjectScreen(
                 viewModel = viewModel,
                 runController = container.runController,
+                debugViewModel = viewModel(
+                    factory = DebugViewModel.factory(
+                        container.projectRepository,
+                        container.toolchainPaths,
+                        projectId,
+                    ),
+                ),
                 onBack = { navController.popBackStack() },
             )
         }

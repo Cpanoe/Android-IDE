@@ -1,4 +1,4 @@
-package com.cpanoe.androidide.services.lsp
+package com.cpanoe.androidide.services.protocol
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
@@ -19,6 +19,12 @@ class JsonRpcConnection(
     private val input: InputStream,
     private val output: OutputStream,
     private val name: String = "jsonrpc",
+    /** 参数/事件体字段名：JSON-RPC（LSP）用 params，DAP 用 arguments / body。 */
+    private val paramsKey: String = "params",
+    /** 响应体字段名：JSON-RPC（LSP）用 result，DAP 用 body。 */
+    private val resultKey: String = "result",
+    /** 通知/事件体字段名：LSP 用 params，DAP 的事件用 body。 */
+    private val eventKey: String = paramsKey,
 ) {
 
     private val writeLock = Any()
@@ -60,7 +66,7 @@ class JsonRpcConnection(
             .put("jsonrpc", "2.0")
             .put("id", id)
             .put("method", method)
-        if (params != null) message.put("params", params)
+        if (params != null) message.put(paramsKey, params)
         return try {
             if (!send(message.toString())) {
                 pending.remove(id)
@@ -76,7 +82,7 @@ class JsonRpcConnection(
         val message = JSONObject()
             .put("jsonrpc", "2.0")
             .put("method", method)
-        if (params != null) message.put("params", params)
+        if (params != null) message.put(paramsKey, params)
         send(message.toString())
     }
 
@@ -176,13 +182,13 @@ class JsonRpcConnection(
         when {
             method.isNotEmpty() && id >= 0 -> {
                 // 服务端发起的请求
-                val params = message.optJSONObject("params")
+                val params = message.optJSONObject(paramsKey)
                 val handled = onServerRequest?.invoke(method, params) { result ->
                     reply(id, result, null)
                 } ?: false
                 if (!handled) reply(id, defaultServerRequestResult(method), null)
             }
-            method.isNotEmpty() -> onNotification?.invoke(method, message.optJSONObject("params"))
+            method.isNotEmpty() -> onNotification?.invoke(method, message.optJSONObject(eventKey))
             id >= 0 -> {
                 val deferred = pending.remove(id)
                 if (message.has("error")) {
@@ -190,7 +196,7 @@ class JsonRpcConnection(
                     onLog?.invoke("请求失败：${error?.optString("message")}")
                     deferred?.complete(null)
                 } else {
-                    deferred?.complete(message.optJSONObject("result"))
+                    deferred?.complete(message.optJSONObject(resultKey))
                 }
             }
             else -> onLog?.invoke("忽略消息：${text.take(120)}")
@@ -205,7 +211,7 @@ class JsonRpcConnection(
 
     private fun reply(id: Int, result: Any?, error: JSONObject?) {
         val message = JSONObject().put("jsonrpc", "2.0").put("id", id)
-        if (error != null) message.put("error", error) else message.put("result", result ?: JSONObject.NULL)
+        if (error != null) message.put("error", error) else message.put(resultKey, result ?: JSONObject.NULL)
         send(message.toString())
     }
 

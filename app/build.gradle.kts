@@ -55,6 +55,7 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(project(":feature:project"))
     implementation(project(":feature:run"))
+    implementation(project(":feature:debug"))
     implementation(project(":feature:toolchain"))
 
     implementation(libs.androidx.core.ktx)

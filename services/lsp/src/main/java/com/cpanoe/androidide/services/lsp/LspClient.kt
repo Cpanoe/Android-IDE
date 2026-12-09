@@ -2,6 +2,7 @@ package com.cpanoe.androidide.services.lsp
 
 import com.cpanoe.androidide.process.ProcessRunner
 import com.cpanoe.androidide.process.ProcessStreams
+import com.cpanoe.androidide.services.protocol.JsonRpcConnection
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
