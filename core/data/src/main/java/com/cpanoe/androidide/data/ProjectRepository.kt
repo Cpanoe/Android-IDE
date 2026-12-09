@@ -177,6 +177,9 @@ class ProjectRepository(private val projectsRoot: File) {
 
         var detected: ProjectLanguage? = null
         val rootPath = dir.canonicalPath
+        // 很多 zip（GitHub 的 "repo-main.zip"、各种导出工具）会多套一层顶层目录。
+        // 两层目录在 IDE 里就是多余的嵌套，所以先扫一遍算出公共顶层，再正式解压时剥掉。
+        val wrapperPrefix = runCatching { detectWrapperPrefix(openStream) }.getOrNull()
         try {
             java.util.zip.ZipInputStream(openStream()).use { zip ->
                 while (true) {
@@ -185,7 +188,7 @@ class ProjectRepository(private val projectsRoot: File) {
                     if (!entry.isDirectory) {
                         detected = detected ?: languageOfFileName(entryName)
                     }
-                    val cleaned = entryName.trimStart('/')
+                    val cleaned = stripWrapper(entryName, wrapperPrefix).trimStart('/')
                     if (cleaned.isEmpty() || cleaned.split('/').any { it == ".." }) {
                         zip.closeEntry()
                         continue
@@ -217,6 +220,36 @@ class ProjectRepository(private val projectsRoot: File) {
         }
         saveProjects(existing + imported)
         return imported
+    }
+
+    /**
+     * 扫描 zip 的条目名，找出「所有条目都在同一个顶层目录下」时的那层目录名。
+     *
+     * 例：`Demo-main/Main.java`、`Demo-main/README.md` → 返回 `"Demo-main/"`；
+     * 只要有一个条目在根上（如 `Main.java`）就返回 null，不做任何剥离。
+     * 只读文件名、不解压数据，代价很小。
+     */
+    private fun detectWrapperPrefix(openStream: () -> java.io.InputStream): String? {
+        var top: String? = null
+        java.util.zip.ZipInputStream(openStream()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val name = entry.name.replace('\\', '/').trimStart('/')
+                if (name.isEmpty()) continue
+                val firstSlash = name.indexOf('/')
+                if (firstSlash <= 0) return null // 根上直接有文件，说明没有包装目录
+                val current = name.substring(0, firstSlash)
+                if (top == null) top = current else if (top != current) return null
+            }
+        }
+        return top?.let { "$it/" }
+    }
+
+    /** 去掉包装目录前缀；[prefix] 为 null 时原样返回。 */
+    private fun stripWrapper(name: String, prefix: String?): String {
+        if (prefix == null) return name
+        val normalized = name.replace('\\', '/').trimStart('/')
+        return if (normalized.startsWith(prefix)) normalized.removePrefix(prefix) else normalized
     }
 
     /** 把项目打包成 zip 写进 [openOut] 提供的输出流。 */

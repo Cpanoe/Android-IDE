@@ -188,6 +188,57 @@ class ProjectRepositoryTest {
         assertEquals("class Extra {}\n", contents["src/Extra.java"])
     }
 
+    @Test
+    fun `导入带包装目录的 zip 会剥掉顶层目录`() {
+        // GitHub 的 "repo-main.zip" 以及多数导出工具都会多套一层
+        val repository = repository()
+        val archive = zipOf(
+            "Demo-main/Main.java" to "public class Main {}\n",
+            "Demo-main/util/Helper.java" to "class Helper {}\n",
+            "Demo-main/README.md" to "readme\n",
+        )
+
+        val imported = repository.importProject("Demo-main.zip", { ByteArrayInputStream(archive) })
+
+        assertTrue(repository.pathExists(imported.id, "Main.java"))
+        assertTrue(repository.pathExists(imported.id, "util/Helper.java"))
+        assertFalse(repository.pathExists(imported.id, "Demo-main/Main.java"))
+        assertEquals(ProjectLanguage.JAVA, imported.language)
+    }
+
+    @Test
+    fun `根上直接有文件的 zip 不剥层`() {
+        val repository = repository()
+        val archive = zipOf("main.py" to "print(1)\n", "lib/x.py" to "x=1\n")
+
+        val imported = repository.importProject("flat.zip", { ByteArrayInputStream(archive) })
+
+        assertTrue(repository.pathExists(imported.id, "main.py"))
+        assertTrue(repository.pathExists(imported.id, "lib/x.py"))
+    }
+
+    @Test
+    fun `两个不同顶层目录的 zip 不剥层`() {
+        val repository = repository()
+        val archive = zipOf("a/main.py" to "a\n", "b/main.py" to "b\n")
+
+        val imported = repository.importProject("two.zip", { ByteArrayInputStream(archive) })
+
+        assertTrue(repository.pathExists(imported.id, "a/main.py"))
+        assertTrue(repository.pathExists(imported.id, "b/main.py"))
+    }
+
+    @Test
+    fun `只有一层包装时剥掉但不影响更深的目录`() {
+        val repository = repository()
+        val archive = zipOf("proj/src/Main.java" to "class Main {}\n")
+
+        val imported = repository.importProject("deep.zip", { ByteArrayInputStream(archive) })
+
+        assertTrue(repository.pathExists(imported.id, "src/Main.java"))
+        assertFalse(repository.pathExists(imported.id, "proj/src/Main.java"))
+    }
+
     private fun zipOf(vararg entries: Pair<String, String>): ByteArray {
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { zip ->
