@@ -69,6 +69,7 @@ import com.cpanoe.androidide.data.model.Project
 import com.cpanoe.androidide.data.model.ProjectEntry
 import com.cpanoe.androidide.data.model.ProjectLanguage
 import com.cpanoe.androidide.feature.code.CodeEditorPane
+import com.cpanoe.androidide.feature.code.triggerCompletion
 import com.cpanoe.androidide.feature.run.ConsolePanel
 import com.cpanoe.androidide.feature.run.RunController
 import com.cpanoe.androidide.uikit.IdeaColors
@@ -104,6 +105,7 @@ fun ProjectScreen(
     var showMenu by remember { mutableStateOf(false) }
     var findVisible by remember { mutableStateOf(false) }
     var settingsVisible by remember { mutableStateOf(false) }
+    var editorRef by remember { mutableStateOf<io.github.rosemoe.sora.widget.CodeEditor?>(null) }
     val context = LocalContext.current
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -165,6 +167,7 @@ fun ProjectScreen(
                     showMenu = false
                     settingsVisible = true
                 },
+                onComplete = { editorRef?.triggerCompletion() },
             )
 
             HorizontalDivider(color = IdeaColors.Border)
@@ -203,6 +206,12 @@ fun ProjectScreen(
                             onCursorChange = viewModel::onCursorChanged,
                             showFind = findVisible,
                             onCloseFind = { findVisible = false },
+                            diagnostics = state.diagnostics[viewModel.absolutePath(activeFile.path)].orEmpty(),
+                            completionSource = { line, column ->
+                                val path = viewModel.absolutePath(activeFile.path)
+                                kotlinx.coroutines.runBlocking { viewModel.requestCompletion(path, line, column) }
+                            },
+                            onEditorReady = { editorRef = it },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -232,6 +241,7 @@ fun ProjectScreen(
                 activeFile = state.activeFile,
                 cursorLine = state.cursorLine,
                 cursorColumn = state.cursorColumn,
+                lspStatus = state.lspStatus,
             )
         }
     }
@@ -377,6 +387,7 @@ private fun ProjectToolbar(
     onDismissMenu: () -> Unit,
     onExport: () -> Unit,
     onOpenSettings: () -> Unit,
+    onComplete: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -415,6 +426,9 @@ private fun ProjectToolbar(
                 contentDescription = "查找",
                 tint = if (findVisible) IdeaColors.Accent else IdeaColors.TextDim,
             )
+        }
+        IconButton(onClick = onComplete) {
+            Text("补全", color = IdeaColors.TextDim, fontSize = 11.sp)
         }
         IconButton(onClick = onToggleConsole) {
             Icon(
@@ -759,6 +773,7 @@ private fun StatusBar(
     activeFile: OpenFile?,
     cursorLine: Int,
     cursorColumn: Int,
+    lspStatus: String,
 ) {
     Row(
         modifier = Modifier
@@ -783,6 +798,17 @@ private fun StatusBar(
             modifier = Modifier.weight(1f, fill = false),
         )
         Spacer(Modifier.weight(1f))
+        Text(
+            text = lspStatus,
+            color = if (lspStatus.contains("：") && lspStatus.substringAfter("：").startsWith("缺少")) {
+                IdeaColors.Warning
+            } else {
+                IdeaColors.TextDim
+            },
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (activeFile != null) {
             Text(
                 text = "行 ${cursorLine + 1}, 列 ${cursorColumn + 1}",

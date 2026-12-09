@@ -36,9 +36,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.cpanoe.androidide.uikit.IdeaColors
+import com.cpanoe.androidide.services.lsp.LspCompletionItem
+import com.cpanoe.androidide.services.lsp.LspDiagnostic
+import com.cpanoe.androidide.services.lsp.LspSeverity
 import io.github.rosemoe.sora.event.ContentChangeEvent
 import io.github.rosemoe.sora.event.SelectionChangeEvent
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticDetail
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion
+import io.github.rosemoe.sora.lang.diagnostic.DiagnosticsContainer
 import io.github.rosemoe.sora.langs.textmate.TextMateLanguage
+import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.EditorSearcher
 import io.github.rosemoe.sora.widget.schemes.SchemeDarcula
@@ -65,6 +72,9 @@ fun CodeEditorPane(
     modifier: Modifier = Modifier,
     showFind: Boolean = false,
     onCloseFind: () -> Unit = {},
+    diagnostics: List<LspDiagnostic> = emptyList(),
+    completionSource: ((line: Int, column: Int) -> List<LspCompletionItem>)? = null,
+    onEditorReady: (CodeEditor?) -> Unit = {},
 ) {
     val context = LocalContext.current
     var editor by remember { mutableStateOf<CodeEditor?>(null) }
@@ -80,16 +90,22 @@ fun CodeEditorPane(
             AndroidView(
                 modifier = Modifier.weight(1f),
                 factory = { ctx ->
-                    createEditor(ctx, filePath, text, onTextChange, onCursorChange).also { editor = it }
+                    createEditor(ctx, filePath, text, onTextChange, onCursorChange, completionSource)
+                        .also {
+                            editor = it
+                            onEditorReady(it)
+                        }
                 },
                 update = { view ->
                     // 只在内容真的不同时才回写，否则每次按键都会把光标重置到开头。
                     if (view.text.toString() != text) {
                         view.setText(text)
                     }
+                    applyDiagnostics(view, diagnostics)
                 },
                 onRelease = { view ->
                     if (editor === view) editor = null
+                    onEditorReady(null)
                     view.release()
                 },
             )
@@ -229,6 +245,7 @@ private fun createEditor(
     text: String,
     onTextChange: (String) -> Unit,
     onCursorChange: (line: Int, column: Int) -> Unit,
+    completionSource: ((line: Int, column: Int) -> List<LspCompletionItem>)?,
 ): CodeEditor {
     TextMateSetup.ensureLoaded(context)
 
@@ -253,16 +270,84 @@ private fun createEditor(
         Log.i(TAG, "按纯文本显示：$filePath")
     } else {
         runCatching { TextMateLanguage.create(scope.scopeName, true) }
-            .onSuccess { editor.setEditorLanguage(it) }
+            .onSuccess { language ->
+                val wrapped = if (completionSource == null) {
+                    language
+                } else {
+                    LspLanguage(language, completionSource)
+                }
+                editor.setEditorLanguage(wrapped)
+            }
             .onFailure { Log.e(TAG, "语法加载失败：${scope.scopeName}", it) }
     }
 
     editor.setText(text)
-    editor.subscribeEvent(ContentChangeEvent::class.java) { _, _ ->
+    val completionTrigger = Runnable {
+        runCatching {
+            editor.getComponent(EditorAutoCompletion::class.java)?.requireCompletion()
+        }.onFailure { Log.w(TAG, "触发补全失败", it) }
+    }
+    editor.subscribeEvent(ContentChangeEvent::class.java) { event, _ ->
         onTextChange(editor.text.toString())
+        if (completionSource != null && event.action == ContentChangeEvent.ACTION_INSERT) {
+            val typed = event.changedText
+            val lastChar = typed.lastOrNull()
+            if (lastChar != null && (lastChar.isLetterOrDigit() || lastChar == '_' || lastChar == '.')) {
+                // 打字后稍等一下再触发，避免每个字符都打断上一次补全。
+                editor.removeCallbacks(completionTrigger)
+                editor.postDelayed(completionTrigger, 180L)
+            }
+        }
     }
     editor.subscribeEvent(SelectionChangeEvent::class.java) { event, _ ->
         onCursorChange(event.right.line, event.right.column)
     }
     return editor
+}
+
+/** 编辑器工具栏「补全」按钮用：手动触发一次补全。 */
+fun CodeEditor.triggerCompletion() {
+    runCatching { getComponent(EditorAutoCompletion::class.java)?.requireCompletion() }
+        .onFailure { Log.w("CodeEditorPane", "手动触发补全失败", it) }
+}
+
+/**
+ * 把 LSP 诊断画到编辑器里（波浪线 + 点按看提示）。
+ *
+ * LSP 的行列是 UTF-16 的，Sora 的 [Content.getCharIndex] 也是按 char 索引，直接对上。
+ */
+private fun applyDiagnostics(editor: CodeEditor, diagnostics: List<LspDiagnostic>) {
+    val current = editor.diagnostics
+    if (diagnostics.isEmpty()) {
+        if (current != null) editor.setDiagnostics(null)
+        return
+    }
+    val container = DiagnosticsContainer(true)
+    val content = editor.text
+    diagnostics.forEachIndexed { index, diagnostic ->
+        val line = diagnostic.line.coerceIn(0, (content.lineCount - 1).coerceAtLeast(0))
+        val lineLength = content.getLine(line)?.length ?: 0
+        val startChar = diagnostic.startCharacter.coerceIn(0, lineLength)
+        val endChar = diagnostic.endCharacter.coerceIn(startChar, lineLength)
+        val start = content.getCharIndex(line, startChar)
+        val end = if (endChar > startChar) content.getCharIndex(line, endChar) else start + 1
+        val severity = when (diagnostic.severity) {
+            LspSeverity.ERROR -> DiagnosticRegion.SEVERITY_ERROR
+            LspSeverity.WARNING -> DiagnosticRegion.SEVERITY_WARNING
+            else -> DiagnosticRegion.SEVERITY_TYPO
+        }
+        val detail = DiagnosticDetail(
+            diagnostic.message,
+            "来源：${diagnostic.source ?: "语言服务器"}",
+            java.util.Collections.emptyList(),
+            null,
+        )
+        container.addDiagnostic(
+            DiagnosticRegion(start, end.coerceAtMost(content.length), severity, index.toLong(), detail)
+        )
+    }
+    runCatching {
+        editor.setDiagnostics(container)
+        editor.setDiagnosticIndicatorStyle(io.github.rosemoe.sora.widget.style.DiagnosticIndicatorStyle.WAVY_LINE)
+    }.onFailure { Log.w(TAG, "应用诊断失败", it) }
 }

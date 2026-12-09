@@ -48,7 +48,11 @@ fun AndroidIdeNavHost(container: AppContainer) {
         ) { entry ->
             val projectId = entry.arguments?.getString("projectId").orEmpty()
             val viewModel: ProjectFilesViewModel = viewModel(
-                factory = ProjectFilesViewModel.factory(container.projectRepository, projectId),
+                factory = ProjectFilesViewModel.factory(
+                    container.projectRepository,
+                    projectId,
+                    container.toolchainPaths,
+                ),
             )
             ProjectScreen(
                 viewModel = viewModel,

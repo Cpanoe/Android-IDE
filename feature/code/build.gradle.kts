@@ -30,6 +30,8 @@ kotlin {
 
 dependencies {
     implementation(project(":core:ui"))
+    // LSP 提供补全与诊断，编辑器是它们的展示层。
+    implementation(project(":services:lsp"))
 
     implementation(libs.androidx.core.ktx)
 

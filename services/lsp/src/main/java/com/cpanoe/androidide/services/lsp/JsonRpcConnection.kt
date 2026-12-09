@@ -1,0 +1,216 @@
+package com.cpanoe.androidide.services.lsp
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * 极简 JSON-RPC 2.0 客户端，实现 LSP / DAP 共用的 `Content-Length` 分帧。
+ *
+ * 之所以自己写而不是引第三方库：这里只需要「发请求-收响应-收通知」三件事，
+ * 引一个大库反而增加离线打包体积和 API 风险（见 docs/02-架构设计.md 决策 D5）。
+ */
+class JsonRpcConnection(
+    private val input: InputStream,
+    private val output: OutputStream,
+    private val name: String = "jsonrpc",
+) {
+
+    private val writeLock = Any()
+    private val nextId = AtomicInteger(1)
+    private val pending = ConcurrentHashMap<Int, CompletableDeferred<JSONObject?>>()
+
+    @Volatile
+    private var closed = false
+
+    /** 服务端发来的通知（没有 id 的消息）。 */
+    @Volatile
+    var onNotification: ((method: String, params: JSONObject?) -> Unit)? = null
+
+    /** 服务端发起的请求；返回 true 表示自定义处理了，否则统一回 null。 */
+    @Volatile
+    var onServerRequest: ((method: String, params: JSONObject?, reply: (JSONObject?) -> Unit) -> Boolean)? = null
+
+    /** 连接断开（进程退出、流被关）时回调。 */
+    @Volatile
+    var onClosed: ((message: String) -> Unit)? = null
+
+    @Volatile
+    var onLog: ((String) -> Unit)? = null
+
+    fun start() {
+        if (closed) return
+        Thread(::readLoop, "$name-reader").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
+    /** 发请求并等响应；[timeoutMs] 内没有响应返回 null（不会抛异常打断调用方）。 */
+    suspend fun request(method: String, params: JSONObject?, timeoutMs: Long = 15_000L): JSONObject? {
+        val id = nextId.getAndIncrement()
+        val deferred = CompletableDeferred<JSONObject?>()
+        pending[id] = deferred
+        val message = JSONObject()
+            .put("jsonrpc", "2.0")
+            .put("id", id)
+            .put("method", method)
+        if (params != null) message.put("params", params)
+        return try {
+            if (!send(message.toString())) {
+                pending.remove(id)
+                return null
+            }
+            withTimeoutOrNull(timeoutMs) { deferred.await() }
+        } finally {
+            pending.remove(id)
+        }
+    }
+
+    fun notify(method: String, params: JSONObject?) {
+        val message = JSONObject()
+            .put("jsonrpc", "2.0")
+            .put("method", method)
+        if (params != null) message.put("params", params)
+        send(message.toString())
+    }
+
+    fun close() {
+        closed = true
+        pending.values.forEach { it.cancel() }
+        pending.clear()
+        runCatching { output.close() }
+    }
+
+    private fun send(body: String): Boolean {
+        if (closed) return false
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        val header = "Content-Length: ${bytes.size}\r\n\r\n".toByteArray(Charsets.US_ASCII)
+        return try {
+            synchronized(writeLock) {
+                output.write(header)
+                output.write(bytes)
+                output.flush()
+            }
+            true
+        } catch (e: Exception) {
+            onLog?.invoke("写失败：${e.message}")
+            false
+        }
+    }
+
+    private fun readLoop() {
+        try {
+            while (!closed) {
+                val length = readHeaderLength() ?: break
+                if (length <= 0 || length > MAX_MESSAGE_BYTES) {
+                    onLog?.invoke("消息长度异常：$length")
+                    break
+                }
+                val body = readFully(length) ?: break
+                dispatch(String(body, Charsets.UTF_8))
+            }
+        } catch (e: Exception) {
+            if (!closed) onLog?.invoke("读取异常：${e.message}")
+        }
+        if (!closed) {
+            closed = true
+            pending.values.forEach { it.complete(null) }
+            pending.clear()
+            onClosed?.invoke("连接已断开")
+        }
+    }
+
+    private fun readHeaderLength(): Int? {
+        var contentLength = -1
+        while (true) {
+            val line = readLine() ?: return null
+            if (line.isEmpty()) break
+            val lower = line.lowercase()
+            if (lower.startsWith("content-length:")) {
+                contentLength = line.substringAfter(':').trim().toIntOrNull() ?: -1
+            }
+        }
+        return if (contentLength >= 0) contentLength else null
+    }
+
+    private fun readLine(): String? {
+        val buffer = StringBuilder()
+        while (true) {
+            val b = input.read()
+            if (b == -1) return if (buffer.isEmpty()) null else buffer.toString()
+            if (b == '\n'.code) {
+                // 兼容 \r\n
+                if (buffer.isNotEmpty() && buffer.last() == '\r') buffer.deleteCharAt(buffer.length - 1)
+                return buffer.toString()
+            }
+            buffer.append(b.toChar())
+            if (buffer.length > MAX_HEADER_LINE) return null
+        }
+    }
+
+    private fun readFully(length: Int): ByteArray? {
+        val data = ByteArray(length)
+        var offset = 0
+        while (offset < length) {
+            val read = input.read(data, offset, length - offset)
+            if (read <= 0) return null
+            offset += read
+        }
+        return data
+    }
+
+    private fun dispatch(text: String) {
+        val message = runCatching { JSONObject(text) }.getOrNull() ?: run {
+            onLog?.invoke("无法解析的消息：${text.take(200)}")
+            return
+        }
+        val id = if (message.has("id") && !message.isNull("id")) message.optInt("id", -1) else -1
+        val method = message.optString("method", "")
+
+        when {
+            method.isNotEmpty() && id >= 0 -> {
+                // 服务端发起的请求
+                val params = message.optJSONObject("params")
+                val handled = onServerRequest?.invoke(method, params) { result ->
+                    reply(id, result, null)
+                } ?: false
+                if (!handled) reply(id, defaultServerRequestResult(method), null)
+            }
+            method.isNotEmpty() -> onNotification?.invoke(method, message.optJSONObject("params"))
+            id >= 0 -> {
+                val deferred = pending.remove(id)
+                if (message.has("error")) {
+                    val error = message.optJSONObject("error")
+                    onLog?.invoke("请求失败：${error?.optString("message")}")
+                    deferred?.complete(null)
+                } else {
+                    deferred?.complete(message.optJSONObject("result"))
+                }
+            }
+            else -> onLog?.invoke("忽略消息：${text.take(120)}")
+        }
+    }
+
+    private fun defaultServerRequestResult(method: String): Any? = when (method) {
+        "workspace/configuration" -> JSONArray()
+        "workspace/workspaceFolders" -> JSONArray()
+        else -> null
+    }
+
+    private fun reply(id: Int, result: Any?, error: JSONObject?) {
+        val message = JSONObject().put("jsonrpc", "2.0").put("id", id)
+        if (error != null) message.put("error", error) else message.put("result", result ?: JSONObject.NULL)
+        send(message.toString())
+    }
+
+    private companion object {
+        const val MAX_MESSAGE_BYTES = 64 * 1024 * 1024
+        const val MAX_HEADER_LINE = 8 * 1024
+    }
+}

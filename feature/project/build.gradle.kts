@@ -33,6 +33,7 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(project(":feature:code"))
     implementation(project(":feature:run"))
+    implementation(project(":services:lsp"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

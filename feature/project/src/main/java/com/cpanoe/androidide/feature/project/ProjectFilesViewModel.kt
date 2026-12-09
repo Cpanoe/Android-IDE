@@ -6,8 +6,12 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.cpanoe.androidide.data.ProjectRepository
+import com.cpanoe.androidide.data.ToolchainPaths
 import com.cpanoe.androidide.data.model.Project
 import com.cpanoe.androidide.data.model.ProjectEntry
+import com.cpanoe.androidide.services.lsp.LspCompletionItem
+import com.cpanoe.androidide.services.lsp.LspDiagnostic
+import com.cpanoe.androidide.services.lsp.LspManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -35,19 +39,26 @@ data class ProjectScreenUiState(
     val errorMessage: String? = null,
     val cursorLine: Int = 0,
     val cursorColumn: Int = 0,
+    /** 智能提示（LSP）状态文案，直接显示在状态栏。 */
+    val lspStatus: String = "智能提示：未启动",
+    /** LSP 诊断，key 是文件的绝对路径。 */
+    val diagnostics: Map<String, List<LspDiagnostic>> = emptyMap(),
 ) {
     val activeFile: OpenFile? get() = openFiles.firstOrNull { it.path == activePath }
 }
 
 /**
- * 项目页的状态：文件树、多标签编辑、自动保存、控制台显隐。
+ * 项目页的状态：文件树、多标签编辑、自动保存、控制台显隐、语言服务器（LSP）。
  *
  * 自动保存策略：停止输入 [AUTO_SAVE_DELAY_MS] 毫秒后写盘，切换文件/关闭标签时立刻写盘。
  */
 class ProjectFilesViewModel(
     private val repository: ProjectRepository,
     private val projectId: String,
+    toolchainPaths: ToolchainPaths? = null,
 ) : ViewModel() {
+
+    private val lsp: LspManager? = toolchainPaths?.let { LspManager(it) }
 
     private val _state = MutableStateFlow(ProjectScreenUiState())
     val state: StateFlow<ProjectScreenUiState> = _state.asStateFlow()
@@ -56,6 +67,30 @@ class ProjectFilesViewModel(
 
     init {
         load()
+        if (lsp != null) {
+            viewModelScope.launch {
+                lsp.status.collect { text -> _state.update { it.copy(lspStatus = text) } }
+            }
+            viewModelScope.launch {
+                lsp.diagnostics.collect { map -> _state.update { it.copy(diagnostics = map) } }
+            }
+        }
+    }
+
+    /** 项目内相对路径 → 设备上的绝对路径（LSP 用绝对路径做 key）。 */
+    fun absolutePath(relativePath: String): String =
+        java.io.File(repository.projectDir(projectId), relativePath).absolutePath
+
+    fun absolutePathOfActive(): String? = _state.value.activePath?.let { absolutePath(it) }
+
+    private suspend fun startLsp(project: Project) {
+        val manager = lsp ?: return
+        val started = manager.start(project, repository.projectDir(projectId))
+        if (started) {
+            _state.value.openFiles.forEach { file ->
+                manager.didOpen(absolutePath(file.path), file.content)
+            }
+        }
     }
 
     fun load() {
@@ -69,6 +104,7 @@ class ProjectFilesViewModel(
                     val default = project.language.sourceFileName
                     if (entries.any { it.path == default }) openFile(default)
                 }
+                startLsp(project)
             }.onFailure { throwable ->
                 _state.update { it.copy(errorMessage = throwable.message ?: "读取项目失败") }
             }
@@ -99,6 +135,7 @@ class ProjectFilesViewModel(
                     _state.update {
                         it.copy(openFiles = it.openFiles + file, activePath = path, errorMessage = null)
                     }
+                    lsp?.didOpen(absolutePath(path), content)
                 }
                 .onFailure { throwable ->
                     _state.update { it.copy(errorMessage = throwable.message ?: "打开文件失败") }
@@ -144,6 +181,8 @@ class ProjectFilesViewModel(
             val latest = _state.value.openFiles.firstOrNull { it.path == path } ?: return@launch
             if (latest.dirty) persist(path, latest.content)
         }
+        // 通知语言服务器内容变化（比自动保存更早，保证诊断及时）
+        lsp?.didChange(absolutePath(path), text)
     }
 
     fun saveNow() {
@@ -267,6 +306,15 @@ class ProjectFilesViewModel(
 
     fun projectName(): String = _state.value.project?.name ?: "project"
 
+    /** 向语言服务器要补全候选（Sora 在它自己的工作线程上调用，可以阻塞）。 */
+    suspend fun requestCompletion(path: String, line: Int, column: Int): List<LspCompletionItem> =
+        lsp?.completion(path, line, column).orEmpty()
+
+    override fun onCleared() {
+        lsp?.stopAsync()
+        super.onCleared()
+    }
+
     /** 保存项目设置：入口文件（留空用语言默认值）与运行参数。 */
     fun updateSettings(entryFile: String, runArgs: String) {
         val project = _state.value.project ?: return
@@ -314,9 +362,13 @@ class ProjectFilesViewModel(
     companion object {
         private const val AUTO_SAVE_DELAY_MS = 600L
 
-        fun factory(repository: ProjectRepository, projectId: String): ViewModelProvider.Factory =
+        fun factory(
+            repository: ProjectRepository,
+            projectId: String,
+            toolchainPaths: ToolchainPaths? = null,
+        ): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { ProjectFilesViewModel(repository, projectId) }
+                initializer { ProjectFilesViewModel(repository, projectId, toolchainPaths) }
             }
     }
 }
