@@ -100,6 +100,14 @@ class DebugViewModel(
     }
 
     /** 这行现在有没有断点（避免把 BreakpointTable 类型暴露给 :feature:project）。 */
+    /** 条件断点：给当前行设置命中条件（空字符串表示清除条件）。 */
+    fun setCondition(relativePath: String, line: Int, condition: String) {
+        val table = manager.setCondition(absolutePath(relativePath), line, condition.ifBlank { null })
+        _ui.value = _ui.value.copy(breakpoints = table)
+    }
+
+    fun conditionOf(relativePath: String, line: Int): String? =
+        manager.breakpoints.conditionOf(absolutePath(relativePath), line)
     fun isBreakpointAt(relativePath: String, line: Int): Boolean =
         line in manager.breakpoints.linesOf(absolutePath(relativePath))
 

@@ -145,11 +145,22 @@ fun DebugPanel(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "● $shortPath:${line + 1}",
+                                    text = "● $shortPath:$line",
                                     color = IdeaColors.Error,
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                 )
+                                state.breakpoints.conditionOf(path, line)?.let { condition ->
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = "当 $condition",
+                                        color = IdeaColors.TextDim,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                }
                                 Spacer(Modifier.weight(1f))
                                 TextButton(onClick = { onToggleBreakpoint(path, line) }) {
                                     Text("移除", fontSize = 10.sp, color = IdeaColors.TextDim)

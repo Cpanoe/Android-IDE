@@ -71,8 +71,15 @@ class DapManager(
     fun setBreakpoints(table: BreakpointTable) {
         breakpoints = table
         if (_state.value is DapState.Running || _state.value is DapState.Paused) {
-            scope.launch { client.applyBreakpoints(table.lines) }
+            scope.launch { client.applyBreakpoints(table.lines, table.conditions) }
         }
+    }
+
+    /** 给已有断点设置命中条件；[condition] 为空表示恢复成无条件断点。 */
+    fun setCondition(path: String, line: Int, condition: String?): BreakpointTable {
+        val next = breakpoints.setCondition(path, line, condition)
+        setBreakpoints(next)
+        return next
     }
 
     fun toggleBreakpoint(path: String, line: Int): BreakpointTable {
@@ -113,6 +120,7 @@ class DapManager(
             val ok = client.initialize(
                 clientName = "Android IDE",
                 breakpoints = breakpoints.lines,
+                conditions = breakpoints.conditions,
             )
             if (!ok) {
                 appendLog("初始化失败，见上方状态")

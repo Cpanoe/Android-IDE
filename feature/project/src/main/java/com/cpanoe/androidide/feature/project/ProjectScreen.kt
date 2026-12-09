@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -119,6 +120,10 @@ fun ProjectScreen(
     var references by remember { mutableStateOf<List<LspLocation>?>(null) }
     var goToLineVisible by remember { mutableStateOf(false) }
     var goToLineInput by remember { mutableStateOf("") }
+    // 条件断点：行号用 1 基（与编辑器一致），条件为空表示普通断点。
+    var conditionVisible by remember { mutableStateOf(false) }
+    var conditionInput by remember { mutableStateOf("") }
+    var conditionLine by remember { mutableStateOf(1) }
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchHits by remember { mutableStateOf<List<ProjectSearchHit>?>(null) }
@@ -209,6 +214,16 @@ fun ProjectScreen(
                                 else "已取消第 ${state.cursorLine + 1} 行的断点",
                             )
                         }
+                    }
+                },
+                onToggleConditionBreakpoint = {
+                    val active = state.activeFile
+                    if (active == null) {
+                        scope.launch { snackbarHostState.showSnackbar("先在左侧打开一个文件") }
+                    } else {
+                        conditionLine = state.cursorLine + 1
+                        conditionInput = debugViewModel.conditionOf(active.path, state.cursorLine + 1).orEmpty()
+                        conditionVisible = true
                     }
                 },
                 onGotoDefinition = {
@@ -487,8 +502,75 @@ fun ProjectScreen(
             },
         )
     }
+
+    if (conditionVisible) {
+        val active = state.activeFile
+        if (active != null) {
+            ConditionBreakpointDialog(
+                line = conditionLine,
+                input = conditionInput,
+                onInputChange = { conditionInput = it },
+                onDismiss = { conditionVisible = false },
+                onConfirm = { condition ->
+                    conditionVisible = false
+                    debugViewModel.setCondition(active.path, conditionLine, condition)
+                    debugVisible = true
+                },
+            )
+        }
+    }
 }
 
+/** 条件断点：只有表达式为真时才停在该行（debugpy 把 condition 原样交给 Python 求值）。 */
+@Composable
+private fun ConditionBreakpointDialog(
+    line: Int,
+    input: String,
+    onInputChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = IdeaColors.Panel,
+        title = {
+            Text("条件断点（第 $line 行）", color = IdeaColors.Text, fontSize = 15.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "留空表示普通断点（每次命中都停）。",
+                    color = IdeaColors.TextDim,
+                    fontSize = 12.sp,
+                )
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = onInputChange,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = {
+                        Text("例如：name == \"Bob\"", color = IdeaColors.TextDim, fontSize = 12.sp)
+                    },
+                    textStyle = TextStyle(
+                        color = IdeaColors.Text,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp,
+                    ),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(input.trim()) }) {
+                Text("确定", color = IdeaColors.Accent, fontSize = 13.sp)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = IdeaColors.TextDim, fontSize = 13.sp)
+            }
+        },
+    )
+}
 /** 跳到行：IDEA 的 Ctrl+G 简化版，行号从 1 开始，越界会夹到最后一行的行首。 */
 @Composable
 private fun GoToLineDialog(
@@ -743,6 +825,7 @@ private fun ProjectToolbar(
     debugVisible: Boolean,
     onToggleDebug: () -> Unit,
     onToggleBreakpoint: () -> Unit,
+    onToggleConditionBreakpoint: () -> Unit,
     onGotoDefinition: () -> Unit,
     onFindReferences: () -> Unit,
     onSearchInProject: () -> Unit,
@@ -809,6 +892,10 @@ private fun ProjectToolbar(
                 DropdownMenuItem(
                     text = { Text("切换断点（当前行）", color = IdeaColors.Text, fontSize = 13.sp) },
                     onClick = onToggleBreakpoint,
+                )
+                DropdownMenuItem(
+                    text = { Text("条件断点（当前行）…", color = IdeaColors.Text, fontSize = 13.sp) },
+                    onClick = onToggleConditionBreakpoint,
                 )
                 DropdownMenuItem(
                     text = { Text("跳转到定义", color = IdeaColors.Text, fontSize = 13.sp) },

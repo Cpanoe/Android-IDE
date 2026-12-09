@@ -39,17 +39,36 @@ sealed interface DapState {
     data class Failed(val message: String) : DapState
 }
 
-/** 断点表：文件绝对路径 -> 行号集合（行号从 0 开始，和编辑器一致）。 */
-data class BreakpointTable(val lines: Map<String, Set<Int>>) {
+/**
+ * 断点表：文件绝对路径 -> 行号集合（行号从 1 开始，与编辑器显示的行号一致），
+ * 外加可选的命中条件（条件断点）。条件为空表示无条件断点。
+ */
+data class BreakpointTable(
+    val lines: Map<String, Set<Int>>,
+    val conditions: Map<String, Map<Int, String>> = emptyMap(),
+) {
     fun linesOf(path: String): Set<Int> = lines[path].orEmpty()
+
+    fun conditionOf(path: String, line: Int): String? = conditions[path]?.get(line)
 
     fun toggle(path: String, line: Int): BreakpointTable {
         val current = lines[path].orEmpty()
         val next = if (line in current) current - line else current + line
+        val nextConditions = conditions[path].orEmpty().toMutableMap()
+        if (line !in next) nextConditions.remove(line)
         return BreakpointTable(
             if (next.isEmpty()) lines - path else lines + (path to next),
+            if (nextConditions.isEmpty()) conditions - path else conditions + (path to nextConditions),
         )
     }
 
-    fun clear(): BreakpointTable = BreakpointTable(emptyMap())
+    /** 设置或清除某一行的条件；行必须已经是断点。 */
+    fun setCondition(path: String, line: Int, condition: String?): BreakpointTable {
+        if (line !in linesOf(path)) return this
+        val current = conditions[path].orEmpty().toMutableMap()
+        if (condition.isNullOrBlank()) current.remove(line) else current[line] = condition
+        return copy(conditions = if (current.isEmpty()) conditions - path else conditions + (path to current))
+    }
+
+    fun clear(): BreakpointTable = BreakpointTable(emptyMap(), emptyMap())
 }

@@ -88,7 +88,11 @@ class DapClient(
      * “"configurationDone" is only allowed during handling of a "launch" or an "attach" request”。
      * 我们是用 `--listen --wait-for-client` 起进程再连上去的，所以在客户端侧对应的是 attach。
      */
-    suspend fun initialize(clientName: String, breakpoints: Map<String, Set<Int>>): Boolean {
+    suspend fun initialize(
+        clientName: String,
+        breakpoints: Map<String, Set<Int>>,
+        conditions: Map<String, Map<Int, String>> = emptyMap(),
+    ): Boolean {
         val args = JSONObject().apply {
             put("clientID", "android-ide")
             put("clientName", clientName)
@@ -113,13 +117,16 @@ class DapClient(
         if (attached == null) {
             onLog?.invoke("attach 没有响应，仍继续尝试配置断点")
         }
-        applyBreakpoints(breakpoints)
+        applyBreakpoints(breakpoints, conditions)
         configurationDone()
         setState(DapState.Running("已开始调试"))
         return true
     }
 
-    suspend fun applyBreakpoints(breakpoints: Map<String, Set<Int>>) {
+    suspend fun applyBreakpoints(
+        breakpoints: Map<String, Set<Int>>,
+        conditions: Map<String, Map<Int, String>> = emptyMap(),
+    ) {
         breakpoints.forEach { (path, lines) ->
             val args = JSONObject().apply {
                 put(
@@ -132,7 +139,12 @@ class DapClient(
                 put(
                     "breakpoints",
                     JSONArray().apply {
-                        lines.sorted().forEach { line -> put(JSONObject().put("line", line + 1)) }
+                        lines.sorted().forEach { line ->
+                            val item = JSONObject().put("line", line)
+                            // 条件断点：只有表达式为 true 时才停（debugpy 支持）
+                            conditions[path]?.get(line)?.let { condition -> item.put("condition", condition) }
+                            put(item)
+                        }
                     },
                 )
                 put("sourceModified", false)

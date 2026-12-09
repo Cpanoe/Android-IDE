@@ -2,6 +2,7 @@ package com.cpanoe.androidide.services.dap
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,5 +66,29 @@ class BreakpointTableTest {
         val table = BreakpointTable(emptyMap()).toggle(fileA, 0)
         assertTrue(0 in table.linesOf(fileA))
         assertEquals(setOf(0), table.linesOf(fileA))
+    }
+@Test
+    fun `condition is stored for an existing breakpoint`() {
+        val table = BreakpointTable(emptyMap()).toggle("/a.py", 3).setCondition("/a.py", 3, "len(name) == 3")
+        assertEquals("len(name) == 3", table.conditionOf("/a.py", 3))
+    }
+
+    @Test
+    fun `blank condition clears it`() {
+        val table = BreakpointTable(emptyMap())
+            .toggle("/a.py", 3)
+            .setCondition("/a.py", 3, "x > 1")
+            .setCondition("/a.py", 3, "  ")
+        assertNull(table.conditionOf("/a.py", 3))
+    }
+
+    @Test
+    fun `condition is dropped when breakpoint is removed`() {
+        val table = BreakpointTable(emptyMap())
+            .toggle("/a.py", 3)
+            .setCondition("/a.py", 3, "x > 1")
+            .toggle("/a.py", 3)
+        assertNull(table.conditionOf("/a.py", 3))
+        assertTrue(table.conditions.isEmpty())
     }
 }
