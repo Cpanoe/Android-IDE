@@ -46,12 +46,12 @@ jobs:
       matrix:
         include:
           # Python 的全部依赖，顺序 = 编译顺序（后者依赖前者）
+          # python-pylsp 是 ci/recipes 里的自定义配方：把 python-lsp-server 与 debugpy 装进前缀（LSP/DAP 随包分发）
           - group: python
             install_deps: "false"
             packages: >-
               libandroid-support zlib openssl libbz2 libexpat libffi liblzma libsqlite
               libcrypt gdbm libandroid-posix-semaphore ncurses readline zstd python
-              # 我们的自定义配方：把 python-lsp-server 与 debugpy 装进前缀（LSP/DAP 随包分发）
               python-pylsp
           # Java：x11/cups 这类仅用于编译 JVM 图形/打印模块的头文件依赖直接装预编译包（-i）
           - group: java

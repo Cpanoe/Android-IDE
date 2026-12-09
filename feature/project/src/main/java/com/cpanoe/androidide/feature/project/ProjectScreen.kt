@@ -117,6 +117,8 @@ fun ProjectScreen(
     var editorRef by remember { mutableStateOf<io.github.rosemoe.sora.widget.CodeEditor?>(null) }
     var pendingSeek by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var references by remember { mutableStateOf<List<LspLocation>?>(null) }
+    var goToLineVisible by remember { mutableStateOf(false) }
+    var goToLineInput by remember { mutableStateOf("") }
     var searchVisible by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchHits by remember { mutableStateOf<List<ProjectSearchHit>?>(null) }
@@ -245,6 +247,11 @@ fun ProjectScreen(
                 onSearchInProject = {
                     showMenu = false
                     searchVisible = true
+                },
+                onGoToLine = {
+                    showMenu = false
+                    goToLineInput = ""
+                    goToLineVisible = true
                 },
             )
 
@@ -466,6 +473,75 @@ fun ProjectScreen(
             },
         )
     }
+
+    if (goToLineVisible) {
+        GoToLineDialog(
+            input = goToLineInput,
+            maxLine = state.activeFile?.content?.lines()?.size ?: 1,
+            onInputChange = { goToLineInput = it },
+            onDismiss = { goToLineVisible = false },
+            onGo = { line ->
+                goToLineVisible = false
+                pendingSeek = (line - 1).coerceAtLeast(0) to 0
+            },
+        )
+    }
+}
+
+/** 跳到行：IDEA 的 Ctrl+G 简化版，行号从 1 开始，越界会夹到最后一行的行首。 */
+@Composable
+private fun GoToLineDialog(
+    input: String,
+    maxLine: Int,
+    onInputChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onGo: (Int) -> Unit,
+) {
+    val line = input.trim().toIntOrNull()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = IdeaColors.Panel,
+        title = {
+            Text("跳到行", color = IdeaColors.Text, fontSize = 15.sp)
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = onInputChange,
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = IdeaColors.Text,
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = {
+                        Text("1 - $maxLine", color = IdeaColors.TextDim, fontSize = 13.sp)
+                    },
+                )
+                Text(
+                    text = if (line != null && line in 1..maxLine) "第 $line 行" else "输入 1 到 $maxLine 之间的行号",
+                    color = if (line != null && line in 1..maxLine) IdeaColors.Success else IdeaColors.TextDim,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (line != null && line in 1..maxLine) onGo(line) },
+                enabled = line != null && line in 1..maxLine,
+            ) {
+                Text("跳转", color = IdeaColors.Accent)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = IdeaColors.TextDim)
+            }
+        },
+    )
 }
 
 /** 查找引用结果：IDEA 里是一个底部列表，这里先用对话框，点一行就跳过去。 */
@@ -669,6 +745,7 @@ private fun ProjectToolbar(
     onGotoDefinition: () -> Unit,
     onFindReferences: () -> Unit,
     onSearchInProject: () -> Unit,
+    onGoToLine: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -753,6 +830,10 @@ private fun ProjectToolbar(
                         )
                     },
                     onClick = onToggleDebug,
+                )
+                DropdownMenuItem(
+                    text = { Text("跳到行…", color = IdeaColors.Text, fontSize = 13.sp) },
+                    onClick = onGoToLine,
                 )
                 DropdownMenuItem(
                     text = { Text("在项目中查找…", color = IdeaColors.Text, fontSize = 13.sp) },
