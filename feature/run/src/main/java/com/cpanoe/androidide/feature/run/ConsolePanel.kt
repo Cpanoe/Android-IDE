@@ -1,6 +1,7 @@
 package com.cpanoe.androidide.feature.run
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +53,7 @@ fun ConsolePanel(
     onStop: () -> Unit,
     onClear: () -> Unit,
     onSendStdin: (String) -> Unit,
+    onOpenLocation: (path: String, line: Int) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -136,13 +138,21 @@ fun ConsolePanel(
                 modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 items(state.lines, key = { it.id }) { line ->
+                    val location = line.location
+                    val base = Modifier.fillMaxWidth().padding(vertical = 1.dp)
+                    val lineModifier = if (location != null) {
+                        // 编译器报错行可以点：跳到对应文件的对应行（IDEA 里就是这样）。
+                        base.clickable { onOpenLocation(location.path, location.line) }
+                    } else {
+                        base
+                    }
                     Text(
                         text = line.text,
-                        color = line.kind.color(),
+                        color = if (location != null) IdeaColors.Command else line.kind.color(),
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         softWrap = true,
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
+                        modifier = lineModifier,
                     )
                 }
             }

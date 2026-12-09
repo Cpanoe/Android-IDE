@@ -376,6 +376,16 @@ fun ProjectScreen(
                     onStop = runController::stop,
                     onClear = runController::clear,
                     onSendStdin = runController::sendStdin,
+                    onOpenLocation = { path, line ->
+                        // 编译器报错行点击 → 打开对应文件并跳到该行（line 是 1 基）。
+                        val relative = viewModel.relativePathOf(path)
+                        if (relative != null && state.project != null) {
+                            scope.launch {
+                                viewModel.openFile(relative)
+                                pendingSeek = (line - 1).coerceAtLeast(0) to 0
+                            }
+                        }
+                    },
                     modifier = Modifier.fillMaxWidth().height(240.dp),
                 )
             }
