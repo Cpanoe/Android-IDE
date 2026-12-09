@@ -51,6 +51,9 @@ object LspServers {
         ProjectLanguage.C, ProjectLanguage.CPP -> {
             val clangd = File(paths.binDir, "clangd")
             if (clangd.canExecute()) {
+                // clangd 靠 compile_commands.json 才知道每个文件用什么参数编译，
+                // 没有它就只能瞎猜（补全会退化成纯文本）。启动前先替项目生成一份。
+                writeCompileCommandsIfMissing(projectDir, paths, language)
                 Result.success(
                     LspServerSpec(
                         id = "clangd",
@@ -98,5 +101,50 @@ object LspServers {
                 )
             }
         }
+    }
+
+    /**
+     * 给 clangd 生成 `compile_commands.json`（只在文件不存在时写，用户手写的优先）。
+     *
+     * 参数与 [com.cpanoe.androidide.feature.run.RunPlan] 里编译命令保持一致的风格：
+     * 固定 `-std`、`-Wall`、`-I<prefix>/include`，足够让 clangd 解析出正确的类型与宏。
+     */
+    private fun writeCompileCommandsIfMissing(
+        projectDir: File,
+        paths: ToolchainPaths,
+        language: ProjectLanguage,
+    ) {
+        val target = File(projectDir, "compile_commands.json")
+        if (target.exists()) return
+
+        val cExtensions = setOf("c", "h")
+        val cppExtensions = setOf("cpp", "cc", "cxx", "c++", "hpp", "hh", "hxx", "h")
+        val wanted = if (language == ProjectLanguage.CPP) cppExtensions else cExtensions
+        val std = if (language == ProjectLanguage.CPP) "-std=c++17" else "-std=c17"
+
+        val sources = projectDir.walkTopDown()
+            .onEnter { it == projectDir || it.name != "build" }
+            .filter { it.isFile && it.extension.lowercase() in wanted }
+            .map { it.absolutePath }
+            .toList()
+        if (sources.isEmpty()) return
+
+        val driver = if (language == ProjectLanguage.CPP) "clang++" else "clang"
+        val entries = sources.joinToString(separator = ",\n") { file ->
+            val args = buildString {
+                append("\"-std=$std\", ")
+                append("\"-Wall\", ")
+                append("\"-I${paths.includeDir.absolutePath}\"")
+            }
+            """
+            {
+              "directory": "${projectDir.absolutePath}",
+              "file": "$file",
+              "arguments": ["$driver", $args]
+            }
+            """.trimIndent()
+        }
+
+        runCatching { target.writeText("[\n$entries\n]\n") }
     }
 }

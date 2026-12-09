@@ -21,7 +21,8 @@
 | 工具链管理：tar.gz 解包（保留执行位与软链）、sha256 校验、多镜像下载、离线导入 | ✅ | `usr/lib/libz.so.1.4`、`usr/bin/python3` 实测 |
 | LSP 客户端（JSON-RPC 分帧、进程管理、诊断波浪线、补全弹窗、跳转到定义、查找引用） | ✅（假服务器验证） | 诊断 tooltip、补全候选、`行 2, 列 5` 跳转、`引用（2 处）` 截图 |
 | DAP 客户端（协议层、debugpy 启动器、断点/单步/变量/调用栈/求值 UI） | 🟡（失败路径验证） | 面板显示「No module named debugpy」 |
-| CI：用 termux-packages 按 `com.cpanoe.androidide` 前缀交叉编译工具链 | ✅ | Release 里有 `prefix-zlib.tar.gz`、`prefix-python.tar.gz` |
+| CI：用 termux-packages 按 `com.cpanoe.androidide` 前缀交叉编译工具链 | ✅ | Release 里有 `prefix-zlib.tar.gz`、`prefix-python.tar.gz(36.5MB)`、`prefix-llvm.tar.gz(419.9MB)` |
+| APK 内置工具链（单 APK 离线安装路径） | ✅ 代码就绪（等 java 组） | `-PbundledToolchain` 复制任务实测、`installFromAssets` 编译通过，见 [docs/07](docs/07-单APK打包指南.md) |
 
 ![项目页](docs/screenshots/02-workspace.png)
 ![运行窗口](docs/screenshots/03-run-console.png)
@@ -32,7 +33,7 @@
 - **clang / clangd / LLDB**：termux-packages 里没有独立 recipe，但 `libllvm`（21.1.8）会一起产出 clang/clangd/lld/lldb，CI 的 llvm 组正在编译。
 - **真 pylsp**：Python 3.14 在 PyPI 上没有 `ujson` 的 aarch64 轮子，pip 退化成源码编译，而模拟器里没有编译器。链路已用假服务器验证。
 - **debugpy**：同上，`pip install debugpy` 需要编译器。
-- **单 APK 打包**：工具链体积大（Python 解压约 700 MB），还没做进 APK。
+- **单 APK 打包**：机制已就绪（[docs/07](docs/07-单APK打包指南.md)），等 `java` 组产出后即可打出约 650 MB 的完整 APK；当前只发 debug APK。
 - **C/C++ 与 Java 的端到端编译运行**、**代码折叠**（Sora Editor 没有内置折叠，需要自己做折叠区域模型）。
 
 ![工具链管理](docs/screenshots/04-toolchain.png)

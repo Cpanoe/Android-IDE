@@ -1,0 +1,66 @@
+# 07 · 单 APK 打包指南（工具链随包分发）
+
+本文说明「把编译好的工具链塞进 APK」这条路怎么走、体积是多少、哪些坑已经踩过。
+目标产物：**一个 arm64-v8a 的 APK，装完就能离线编译运行 Java / C / C++ / Python**。
+
+## 1. 现在的状态
+
+- 代码侧已经打通：`ToolchainInstaller.bundledAsset()` / `installFromAssets()` 会优先从
+  `assets/toolchain/prefix-*.tar.gz` 安装；找不到才回退到网络下载。
+- 构建侧有一个显式开关 `-PbundledToolchain=<目录>`，把归档复制进 `app/src/main/assets/toolchain/`
+  再打包（见 `app/build.gradle.kts` 末尾的 `copyBundledToolchain` 任务）。
+- 默认**不打**工具链：带 LLVM + JDK 的 APK 会到 600 MB+，不适合每轮调试都装。
+
+## 2. 三组工具链（CI 产出）
+
+| 组 | 归档 | 大小 | 内容 | 状态 |
+| --- | --- | --- | --- | --- |
+| `python` | `prefix-python.tar.gz` | 36.5 MB | CPython 3.14.10 + openssl/sqlite/xz/zstd/readline | ✅ 已产出 |
+| `llvm` | `prefix-llvm.tar.gz` | 419.9 MB | LLVM 21.1.8：clang / clang-tools-extra（clangd）/ lld / lldb（含 Python 绑定） | ✅ 已产出 |
+| `java` | `prefix-java.tar.gz` | 约 180–260 MB | OpenJDK 21.0.13.1 + javac + JVM | ⏳ 修复 alsa-plugins 依赖后重编中 |
+
+三份加起来约 640–720 MB，解压后约 1.6–1.8 GB。
+
+## 3. 打包步骤
+
+```powershell
+# 1) 拉取（会自动走 ghfast.top 镜像，GitHub 直连经常超时）
+.\tools\fetch-toolchains.ps1                 # 默认下载到 .tmp\toolchains
+# 也可以指定：.\tools\fetch-toolchains.ps1 -OutDir D:\ide-toolchains -Components python,llvm
+
+# 2) 打进 APK
+$env:JAVA_HOME='D:\Android\jdk21'; $env:ANDROID_HOME='D:\Android\sdk'
+.\gradlew.bat :app:assembleDebug -PbundledToolchain=".tmp\toolchains"
+
+# 3) 确认 assets 真的进去了
+tar -tzf app\build\outputs\apk\debug\app-debug.apk | Select-String 'assets/toolchain'
+```
+
+装到设备后打开「工具链」页，每组显示「未安装 / 下载安装」，点一下就会走
+`installFromAssets`（日志里会写「使用 APK 内置工具链 toolchain/prefix-xxx.tar.gz」），全程不联网。
+
+## 4. 体积与设备要求
+
+- APK：约 15 MB（不带工具链）→ **650 MB 左右**（三组全带）。
+- 解压后占用：`filesDir/usr` 约 1.7 GB；加上项目文件、build 产物，建议设备留 **3 GB 以上**。
+- 安装方式：`adb install -r app-debug.apk`；部分系统对 >500 MB 的 APK 安装较慢，属正常现象。
+- 如果想压体积，可以先只带 `python`（36.5 MB）验证链路，再逐步加 `llvm`、`java`。
+
+## 5. 已知坑
+
+1. **assets 里的大文件会被 Gradle 压缩**：`aapt` 对 `.tar.gz` 默认不压缩（已是压缩格式），所以 APK 体积≈归档大小之和。
+2. **不要把这些归档提交进仓库**：`.gitignore` 已经忽略 `app/src/main/assets/toolchain/*.tar.gz`；
+   用 `tools/fetch-toolchains.ps1` 在本地拉取即可。
+3. **解压需要可执行权限**：`TarGzExtractor` 会按 tar 头里的 mode 调 `Os.chmod`，
+   并且保留符号链接（`libz.so -> libz.so.1.4` 这类），否则 `clang` / `javac` 起不来。
+4. **不要用静态链接的二进制**：Android 的 Bionic 会拒绝 `TLS segment is underaligned` 的静态 ELF（见 docs/03 §6.2），
+   所以工具链必须是动态链接（termux 的包本来就是）。
+5. **前缀必须匹配**：二进制里写死了 `/data/data/com.cpanoe.androidide/files/usr`，
+   所以只能用我们自己 CI 编的包，不能拿 com.termux 的 .deb 直接用（见 docs/02 决策 D2）。
+
+## 6. 还没做的部分
+
+- `java` 组还没成功产出，Java 的端到端（javac + JVM）要等它。
+- `jdtls`（Eclipse JDT Language Server）与 `pylsp` / `debugpy` 还没打进任何一组，
+  所以 LSP/DAP 的真实语言服务器仍缺失（代码链路已用假服务器验证）。
+- 单 APK 的「release 签名 + 版本号」还没做，目前只产出 debug APK。
