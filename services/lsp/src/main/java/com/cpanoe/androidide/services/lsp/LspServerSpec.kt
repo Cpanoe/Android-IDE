@@ -2,6 +2,7 @@ package com.cpanoe.androidide.services.lsp
 
 import com.cpanoe.androidide.data.ToolchainPaths
 import com.cpanoe.androidide.data.model.ProjectLanguage
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -120,7 +121,7 @@ object LspServers {
         val cExtensions = setOf("c", "h")
         val cppExtensions = setOf("cpp", "cc", "cxx", "c++", "hpp", "hh", "hxx", "h")
         val wanted = if (language == ProjectLanguage.CPP) cppExtensions else cExtensions
-        val std = if (language == ProjectLanguage.CPP) "-std=c++17" else "-std=c17"
+        val std = if (language == ProjectLanguage.CPP) "c++17" else "c17"
 
         val sources = projectDir.walkTopDown()
             .onEnter { it == projectDir || it.name != "build" }
@@ -130,21 +131,24 @@ object LspServers {
         if (sources.isEmpty()) return
 
         val driver = if (language == ProjectLanguage.CPP) "clang++" else "clang"
-        val entries = sources.joinToString(separator = ",\n") { file ->
-            val args = buildString {
-                append("\"-std=$std\", ")
-                append("\"-Wall\", ")
-                append("\"-I${paths.includeDir.absolutePath}\"")
-            }
-            """
-            {
-              "directory": "${projectDir.absolutePath}",
-              "file": "$file",
-              "arguments": ["$driver", $args]
-            }
-            """.trimIndent()
+        // 注意：必须用 JSONObject/JSONArray 序列化，不能手拼字符串 ——
+        // Windows 路径里的反斜杠会变成非法转义（\U、\P），
+        // clangd 解析失败就会退化成纯文本补全。
+        val arguments = JSONArray()
+            .put(driver)
+            .put("-std=$std")
+            .put("-Wall")
+            .put("-I${paths.includeDir.absolutePath}")
+        val array = JSONArray()
+        sources.forEach { file ->
+            array.put(
+                JSONObject()
+                    .put("directory", projectDir.absolutePath)
+                    .put("file", file)
+                    .put("arguments", arguments)
+            )
         }
 
-        runCatching { target.writeText("[\n$entries\n]\n") }
+        runCatching { target.writeText(array.toString(2)) }
     }
 }

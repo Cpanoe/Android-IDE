@@ -85,13 +85,16 @@ $env:ANDROID_HOME='D:\Android\sdk'
 
 APK 输出：`app/build/outputs/apk/debug/app-debug.apk`
 
-单元测试（纯 JVM，不需要设备）：`.\gradlew.bat testDebugUnitTest`，当前 **34 个用例全绿**：
+单元测试（纯 JVM，不需要设备）：`.\gradlew.bat testDebugUnitTest`，当前 **41 个用例全绿**：
 - `:feature:run` 12 个：`RunPlan` 的命令拼装（python/java/c/cpp 四种语言的编译与运行命令、
   `entryFile` / `runArgs` 处理、缺工具链时的报错文案、跳过 `build/` 产物）。
 - `:services:protocol` 8 个：`JsonRpcConnection` 的 `Content-Length` 分帧、请求/响应、
   通知、服务端请求默认回复、DAP 的 `arguments/body` 字段名、错误与超时处理。
 - `:core:data` 14 个：`ProjectRepository` 的创建/删除、`index.json` 持久化、文件树排序、
   路径越界防护、zip 导入导出（zip-slip 跳过、语言识别、重名加序号）。
+- `:services:lsp` 7 个：`LspServers.forLanguage` 的启动参数与「缺 X」失败文案、
+  clangd 的 `compile_commands.json` 生成（含 `build/` 跳过、已存在不覆盖、`-std` 不重复）。
+  这组测试当场抓到两个真 bug：Windows 路径手拼 JSON 产生非法转义、`-std=-std=c17` 重复前缀。
 
 > 构建配置（`settings.gradle.kts`、`gradle/wrapper/gradle-wrapper.properties`）默认走腾讯云镜像，
 > 因为国内直连 Gradle / Maven Central 会超时。能直连的话换成官方地址即可。
