@@ -51,6 +51,8 @@ jobs:
             packages: >-
               libandroid-support zlib openssl libbz2 libexpat libffi liblzma libsqlite
               libcrypt gdbm libandroid-posix-semaphore ncurses readline zstd python
+              # 我们的自定义配方：把 python-lsp-server 与 debugpy 装进前缀（LSP/DAP 随包分发）
+              python-pylsp
           # Java：x11/cups 这类仅用于编译 JVM 图形/打印模块的头文件依赖直接装预编译包（-i）
           - group: java
             install_deps: "true"
@@ -92,6 +94,8 @@ jobs:
           set -eux
           mkdir -p termux-packages
           cd termux-packages
+          # 把我们自己的配方注入 termux-packages 树（build-package.sh 只认这里的 packages/）
+          cp -r "$GITHUB_WORKSPACE"/ci/recipes/* packages/
           git init -q
           git remote add origin https://github.com/termux/termux-packages.git
           git fetch -q --depth 1 origin "$TERMUX_PACKAGES_COMMIT"
