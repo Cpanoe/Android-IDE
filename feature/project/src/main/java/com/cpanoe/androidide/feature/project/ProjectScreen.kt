@@ -339,6 +339,7 @@ fun ProjectScreen(
                     onStepInto = debugViewModel::stepInto,
                     onStepOut = debugViewModel::stepOut,
                     onSelectFrame = debugViewModel::selectFrame,
+                    onSelectThread = debugViewModel::selectThread,
                     onEvaluate = debugViewModel::evaluate,
                     onToggleBreakpoint = debugViewModel::toggleAbsoluteBreakpoint,
                     onClear = debugViewModel::clearOutput,

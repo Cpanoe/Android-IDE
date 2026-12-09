@@ -12,14 +12,14 @@
 | 能力 | 状态 | 证据 |
 | --- | --- | --- |
 | IDEA Darcula 风格界面（启动页 / 项目页 / 工具栏 / 文件树 / 标签页 / 状态栏 / 运行窗口 / 调试面板） | ✅ | `docs/screenshots/01~05` |
-| 编辑器：TextMate 高亮（Java/C/C++/Python）、行号、自动缩进、括号配对、多标签、自动保存、光标行列号、查找替换 | ✅ | 编辑器截图、替换后落盘校验 |
+| 编辑器：TextMate 高亮（Java/C/C++/Python）、行号、自动缩进、括号配对、多标签、自动保存、光标行列号、查找替换、跳到行 | ✅ | 编辑器截图、替换后落盘校验、`行 3, 列 1` |
 | 项目管理：新建（四语言模板）、删除、文件树（可折叠）、新建/重命名/删除文件与目录、zip 导入/导出 | ✅ | 新建 `Util.java`、`src/main/Foo.java` 等实测 |
 | 在项目中查找：全项目纯文本搜索（跳过 build 与二进制），结果可点击跳转 | ✅ | 搜 `print` 得到 `1 处匹配 · main.py:2` |
 | 设置页：字号 / Tab 宽度 / 自动换行 / 行号，改完即时生效并持久化 | ✅ | 调到 20 sp 后编辑器字号变大 |
 | 运行引擎：编译/运行命令、工具链环境变量、stdout/stderr 实时输出、停止、stdin、退出码与耗时 | ✅ | 运行窗口截图 |
 | CPython 3.14 本地运行 | ✅ | `Hello from PyDemo (Python)`、`退出码 0，用时 417 ms` |
 | 工具链管理：tar.gz 解包（保留执行位与软链）、sha256 校验、多镜像下载、离线导入 | ✅ | `usr/lib/libz.so.1.4`、`usr/bin/python3` 实测 |
-| LSP 客户端（JSON-RPC 分帧、进程管理、诊断波浪线、补全弹窗、跳转到定义、查找引用） | ✅ | 四项能力先用假服务器验证；**真 clangd 21.1.8 与真 pylsp 1.15.0 都已在设备上跑通**（状态栏 `智能提示：clangd` / `智能提示：python-lsp-server`，故意写错的代码出现波浪线） |
+| LSP 客户端（JSON-RPC 分帧、进程管理、诊断波浪线、补全弹窗、跳转到定义、查找引用；pylsp 需装 `pyflakes` 才有诊断） | ✅ | 四项能力先用假服务器验证；**真 clangd 21.1.8 与真 pylsp 1.15.0 都已在设备上跑通**（状态栏 `智能提示：clangd` / `智能提示：python-lsp-server`，故意写错的代码出现波浪线） |
 | **C 编译运行**（clang 21.1.8，IDE 内一键：编译→执行→输出） | ✅ | `Hello from CDemo (C)`、`退出码 0，用时 1184 ms`，见 [截图](docs/screenshots/07-run-c.png) |
 | **C++ 编译运行**（clang++ 21.1.8 + libc++ + 线程） | ✅ | `Hello from CppDemo (C++)`、`退出码 0`，见 [截图](docs/screenshots/08-run-cpp.png) |
 | DAP 客户端（协议层、debugpy 启动器、断点/单步/变量/调用栈/求值 UI） | 🟡（失败路径验证） | 面板显示「No module named debugpy」 |

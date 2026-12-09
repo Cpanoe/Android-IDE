@@ -116,3 +116,12 @@ Python 的智能提示与调试分别依赖 `python-lsp-server` 和 `debugpy`，
 - 这样 `prefix-python.tar.gz` 里就自带 `usr/bin/pylsp`、`usr/bin/debugpy` 和它们的依赖，装好 python 工具链即可用 LSP/DAP，不需要联网、不需要设备上有编译器。
 
 > 状态：配方已提交（`ci(python): python-pylsp ...`），等待 CI 跑通后把新的 python 归档重新打进 APK 复验。
+### 补充：pylsp 的诊断依赖 `pyflakes`
+
+`python-lsp-server 1.15.0` 不再把 `pyflakes` 作为硬依赖，只在装了 `pyflakes` 时才会对「未使用导入 / 未定义名字」发诊断。本仓库的配方已经改成：
+
+```sh
+python3 PIP_ARGS install python-lsp-server pyflakes pycodestyle debugpy
+```
+
+判断有没有装上：在设备上 `python3 -c "import pyflakes; print(pyflakes.__version__)"`；没有就会看到 `ModuleNotFoundError`，此时编辑器不会出现波浪线但补全/跳转仍然正常（容易误判成「LSP 没工作」）。

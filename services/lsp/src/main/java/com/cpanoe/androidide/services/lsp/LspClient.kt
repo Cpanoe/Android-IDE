@@ -260,6 +260,7 @@ class LspClient(
                         source = item.optString("source").ifEmpty { null },
                     )
                 }
+                android.util.Log.d("LspClient", "诊断 $path: ${list.size} 条")
                 onDiagnostics?.invoke(path, list)
             }
             "window/logMessage", "window/showMessage" -> {

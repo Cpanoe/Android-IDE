@@ -53,6 +53,7 @@ fun DebugPanel(
     onStepInto: () -> Unit,
     onStepOut: () -> Unit,
     onSelectFrame: (Int) -> Unit,
+    onSelectThread: (Int) -> Unit = {},
     onEvaluate: (String) -> Unit,
     onToggleBreakpoint: (String, Int) -> Unit = { _, _ -> },
     onClear: () -> Unit,
@@ -73,6 +74,26 @@ fun DebugPanel(
         HorizontalDivider(color = IdeaColors.Border)
 
         Column(Modifier.height(220.dp).verticalScroll(rememberScrollState())) {
+            SectionTitle("线程")
+            if (state.threads.isEmpty()) {
+                Hint("暂停后显示线程列表")
+            } else {
+                state.threads.forEach { thread ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable { onSelectThread(thread.id) }
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                    ) {
+                        Text(
+                            text = "#${thread.id}  ${thread.name}",
+                            color = if (state.threads.size == 1) IdeaColors.Text else IdeaColors.TextDim,
+                            fontSize = 11.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+            }
+
             SectionTitle("调用栈")
             if (state.frames.isEmpty()) {
                 Hint(stateHint(state))

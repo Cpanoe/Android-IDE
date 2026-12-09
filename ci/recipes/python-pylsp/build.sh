@@ -32,5 +32,5 @@ PYEOF
 
 	"$TERMUX_PREFIX/bin/python3" "$driver" "$TERMUX_PREFIX" install \
 		--no-input --no-cache-dir --no-warn-script-location \
-		python-lsp-server debugpy
+		python-lsp-server pyflakes pycodestyle debugpy
 }
