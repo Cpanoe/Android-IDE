@@ -88,7 +88,9 @@ fun CodeEditorPane(
         }
         key(filePath) {
             AndroidView(
-                modifier = Modifier.weight(1f),
+                // weight 只约束高度；宽度必须显式 fillMaxWidth，否则 CodeEditor 会按内容宽度测量，
+                // 文件很短时编辑器会缩成窄窄一条（真机上遇到过）。
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 factory = { ctx ->
                     createEditor(ctx, filePath, text, onTextChange, onCursorChange, completionSource)
                         .also {
