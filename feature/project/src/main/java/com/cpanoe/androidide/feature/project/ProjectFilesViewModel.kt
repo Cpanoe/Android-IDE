@@ -11,6 +11,7 @@ import com.cpanoe.androidide.data.model.Project
 import com.cpanoe.androidide.data.model.ProjectEntry
 import com.cpanoe.androidide.services.lsp.LspCompletionItem
 import com.cpanoe.androidide.services.lsp.LspDiagnostic
+import com.cpanoe.androidide.services.lsp.LspLocation
 import com.cpanoe.androidide.services.lsp.LspManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -309,6 +310,33 @@ class ProjectFilesViewModel(
     /** 向语言服务器要补全候选（Sora 在它自己的工作线程上调用，可以阻塞）。 */
     suspend fun requestCompletion(path: String, line: Int, column: Int): List<LspCompletionItem> =
         lsp?.completion(path, line, column).orEmpty()
+
+    /**
+     * 跳转到定义。返回项目内的相对路径 + 位置；跨项目/项目外的位置会被忽略（避免跳到工具链源码里）。
+     */
+    suspend fun gotoDefinition(path: String, line: Int, column: Int): LspLocation? {
+        val hit = lsp?.definition(absolutePath(path), line, column)?.firstOrNull() ?: return null
+        val relative = relativePathOf(hit.path) ?: return null
+        return hit.copy(path = relative)
+    }
+
+    /** 查找引用，返回值的 path 已换算成项目内相对路径。 */
+    suspend fun findReferences(path: String, line: Int, column: Int): List<LspLocation> {
+        val hits = lsp?.references(absolutePath(path), line, column).orEmpty()
+        return hits.mapNotNull { hit ->
+            val relative = relativePathOf(hit.path) ?: return@mapNotNull null
+            hit.copy(path = relative)
+        }
+    }
+
+    /** 绝对路径 → 项目内相对路径；不在项目里返回 null。 */
+    fun relativePathOf(absolutePath: String): String? = runCatching {
+        val root = repository.projectDir(projectId).canonicalFile
+        val file = java.io.File(absolutePath).canonicalFile
+        val rootPath = root.path + java.io.File.separator
+        if (!file.path.startsWith(rootPath)) return null
+        file.path.substring(rootPath.length).replace(java.io.File.separatorChar, '/')
+    }.getOrNull()
 
     override fun onCleared() {
         lsp?.stopAsync()

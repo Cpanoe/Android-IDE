@@ -146,11 +146,12 @@ class LspClient(
             timeoutMs = 5_000L,
         ) ?: return emptyList()
 
-        val items = when {
-            result.optJSONArray("items") != null -> result.optJSONArray("items")
-            else -> null
+        val items = when (result) {
+            is JSONObject -> result.optJSONArray("items") ?: return emptyList()
+            is JSONArray -> result
+            else -> return emptyList()
         }
-        val array = items ?: runCatching { JSONArray(result.toString()) }.getOrNull() ?: return emptyList()
+        val array = items
         return buildList {
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
@@ -161,6 +162,60 @@ class LspClient(
                         detail = item.optString("detail").ifEmpty { null },
                         insertText = item.optString("insertText").ifEmpty { label },
                         kind = item.optString("kind").ifEmpty { null },
+                    )
+                )
+            }
+        }
+    }
+
+    /**
+     * `textDocument/definition`：跳转到定义。
+     *
+     * 不同服务器返回的形状不一样：Location、Location[]、LocationLink[]，所以这里统一归一化成 [LspLocation]。
+     */
+    suspend fun definition(path: String, line: Int, character: Int): List<LspLocation> {
+        val conn = connection ?: return emptyList()
+        val result = conn.request(
+            "textDocument/definition",
+            positionParams(path, line, character),
+            timeoutMs = 5_000L,
+        ) ?: return emptyList()
+        return parseLocations(result)
+    }
+
+    /** `textDocument/references`：查找引用。 */
+    suspend fun references(path: String, line: Int, character: Int): List<LspLocation> {
+        val conn = connection ?: return emptyList()
+        val params = positionParams(path, line, character)
+            .put("context", JSONObject().put("includeDeclaration", true))
+        val result = conn.request("textDocument/references", params, timeoutMs = 8_000L)
+            ?: return emptyList()
+        return parseLocations(result)
+    }
+
+    private fun positionParams(path: String, line: Int, character: Int): JSONObject = JSONObject()
+        .put("textDocument", JSONObject().put("uri", uriOf(path)))
+        .put("position", JSONObject().put("line", line).put("character", character))
+
+    private fun parseLocations(result: Any): List<LspLocation> {
+        val array = when (result) {
+            is JSONObject -> JSONArray().put(result)
+            is JSONArray -> result
+            else -> JSONArray(result.toString())
+        }
+        return buildList {
+            for (i in 0 until array.length()) {
+                val item = array.optJSONObject(i) ?: continue
+                // LocationLink 用 targetUri/targetRange，Location 用 uri/range
+                val uri = item.optString("uri").ifEmpty { item.optString("targetUri") }
+                val path = pathOf(uri) ?: continue
+                val range = item.optJSONObject("range") ?: item.optJSONObject("targetRange") ?: continue
+                val start = range.optJSONObject("start") ?: continue
+                add(
+                    LspLocation(
+                        path = path,
+                        line = start.optInt("line"),
+                        character = start.optInt("character"),
                     )
                 )
             }

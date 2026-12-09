@@ -19,6 +19,9 @@ data class LspCompletionItem(
 
 data class LspPosition(val line: Int, val character: Int)
 
+/** 一个可跳转的位置（定义 / 引用），path 是设备上的绝对路径。 */
+data class LspLocation(val path: String, val line: Int, val character: Int)
+
 /** LSP 规范里的 DiagnosticSeverity（1=Error 2=Warning 3=Information 4=Hint）。 */
 object LspSeverity {
     const val ERROR = 1

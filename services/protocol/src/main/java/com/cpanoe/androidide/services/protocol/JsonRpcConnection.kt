@@ -29,7 +29,7 @@ class JsonRpcConnection(
 
     private val writeLock = Any()
     private val nextId = AtomicInteger(1)
-    private val pending = ConcurrentHashMap<Int, CompletableDeferred<JSONObject?>>()
+    private val pending = ConcurrentHashMap<Int, CompletableDeferred<Any?>>()
 
     @Volatile
     private var closed = false
@@ -57,10 +57,15 @@ class JsonRpcConnection(
         }
     }
 
-    /** 发请求并等响应；[timeoutMs] 内没有响应返回 null（不会抛异常打断调用方）。 */
-    suspend fun request(method: String, params: JSONObject?, timeoutMs: Long = 15_000L): JSONObject? {
+    /**
+     * 发请求并等响应；[timeoutMs] 内没有响应返回 null（不会抛异常打断调用方）。
+     *
+     * 返回值是响应里的 `result`（LSP）/`body`（DAP）原样对象：可能是 JSONObject，也可能是 JSONArray，
+     * 所以用 Any? 而不是 JSONObject? —— 否则 `textDocument/references` 这种数组结果会被吞掉。
+     */
+    suspend fun request(method: String, params: JSONObject?, timeoutMs: Long = 15_000L): Any? {
         val id = nextId.getAndIncrement()
-        val deferred = CompletableDeferred<JSONObject?>()
+        val deferred = CompletableDeferred<Any?>()
         pending[id] = deferred
         val message = JSONObject()
             .put("jsonrpc", "2.0")
@@ -196,7 +201,7 @@ class JsonRpcConnection(
                     onLog?.invoke("请求失败：${error?.optString("message")}")
                     deferred?.complete(null)
                 } else {
-                    deferred?.complete(message.optJSONObject(resultKey))
+                    deferred?.complete(message.opt(resultKey))
                 }
             }
             else -> onLog?.invoke("忽略消息：${text.take(120)}")

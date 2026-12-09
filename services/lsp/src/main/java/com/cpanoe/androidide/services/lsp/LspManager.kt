@@ -70,6 +70,12 @@ class LspManager(private val paths: ToolchainPaths) {
     suspend fun completion(path: String, line: Int, character: Int): List<LspCompletionItem> =
         client?.completion(path, line, character).orEmpty()
 
+    suspend fun definition(path: String, line: Int, character: Int): List<LspLocation> =
+        client?.definition(path, line, character).orEmpty()
+
+    suspend fun references(path: String, line: Int, character: Int): List<LspLocation> =
+        client?.references(path, line, character).orEmpty()
+
     suspend fun stop() {
         client?.stop()
         client = null

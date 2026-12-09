@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -74,6 +75,7 @@ import com.cpanoe.androidide.feature.debug.DebugPanel
 import com.cpanoe.androidide.feature.debug.DebugViewModel
 import com.cpanoe.androidide.feature.run.ConsolePanel
 import com.cpanoe.androidide.feature.run.RunController
+import com.cpanoe.androidide.services.lsp.LspLocation
 import com.cpanoe.androidide.uikit.IdeaColors
 import kotlinx.coroutines.launch
 
@@ -111,6 +113,8 @@ fun ProjectScreen(
     var settingsVisible by remember { mutableStateOf(false) }
     var debugVisible by remember { mutableStateOf(false) }
     var editorRef by remember { mutableStateOf<io.github.rosemoe.sora.widget.CodeEditor?>(null) }
+    var pendingSeek by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var references by remember { mutableStateOf<List<LspLocation>?>(null) }
     val context = LocalContext.current
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -197,7 +201,49 @@ fun ProjectScreen(
                         }
                     }
                 },
+                onGotoDefinition = {
+                    showMenu = false
+                    val active = state.activeFile
+                    if (active == null) {
+                        scope.launch { snackbarHostState.showSnackbar("先在左侧打开一个文件") }
+                    } else {
+                        scope.launch {
+                            val hit = viewModel.gotoDefinition(active.path, state.cursorLine, state.cursorColumn)
+                            if (hit == null) {
+                                snackbarHostState.showSnackbar("没有找到定义：语言服务器可能未就绪，或定义不在本项目内")
+                            } else {
+                                viewModel.openFile(hit.path)
+                                pendingSeek = hit.line to hit.character
+                            }
+                        }
+                    }
+                },
+                onFindReferences = {
+                    showMenu = false
+                    val active = state.activeFile
+                    if (active == null) {
+                        scope.launch { snackbarHostState.showSnackbar("先在左侧打开一个文件") }
+                    } else {
+                        scope.launch {
+                            val hits = viewModel.findReferences(active.path, state.cursorLine, state.cursorColumn)
+                            if (hits.isEmpty()) {
+                                snackbarHostState.showSnackbar("没有找到引用：语言服务器可能未就绪")
+                            } else {
+                                references = hits
+                            }
+                        }
+                    }
+                },
             )
+
+            // 跳转定义：同一个文件时不会重建编辑器（key 没变），所以用这个 effect 统一处理光标定位。
+            LaunchedEffect(pendingSeek, editorRef) {
+                val seek = pendingSeek ?: return@LaunchedEffect
+                val editor = editorRef ?: return@LaunchedEffect
+                editor.setSelection(seek.first, seek.second)
+                editor.ensurePositionVisible(seek.first, seek.second)
+                pendingSeek = null
+            }
 
             HorizontalDivider(color = IdeaColors.Border)
 
@@ -240,7 +286,15 @@ fun ProjectScreen(
                                 val path = viewModel.absolutePath(activeFile.path)
                                 kotlinx.coroutines.runBlocking { viewModel.requestCompletion(path, line, column) }
                             },
-                            onEditorReady = { editorRef = it },
+                            onEditorReady = { editor ->
+                                editorRef = editor
+                                val seek = pendingSeek
+                                if (editor != null && seek != null) {
+                                    editor.setSelection(seek.first, seek.second)
+                                    editor.ensurePositionVisible(seek.first, seek.second)
+                                    pendingSeek = null
+                                }
+                            },
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -354,6 +408,56 @@ fun ProjectScreen(
             },
         )
     }
+
+    references?.let { hits ->
+        ReferencesDialog(
+            hits = hits,
+            onDismiss = { references = null },
+            onPick = { hit ->
+                references = null
+                viewModel.openFile(hit.path)
+                pendingSeek = hit.line to hit.character
+            },
+        )
+    }
+}
+
+/** 查找引用结果：IDEA 里是一个底部列表，这里先用对话框，点一行就跳过去。 */
+@Composable
+private fun ReferencesDialog(
+    hits: List<LspLocation>,
+    onDismiss: () -> Unit,
+    onPick: (LspLocation) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = IdeaColors.Panel,
+        title = {
+            Text("引用（${hits.size} 处）", color = IdeaColors.Text, fontSize = 15.sp)
+        },
+        text = {
+            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                items(hits) { hit ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(hit) }
+                            .padding(vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = "${hit.path}:${hit.line + 1}:${hit.character + 1}",
+                            color = IdeaColors.Text,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
 }
 
 /** 运行配置：入口文件 + 命令行参数（IDEA 的 Run Configuration 简化版）。 */
@@ -436,6 +540,8 @@ private fun ProjectToolbar(
     debugVisible: Boolean,
     onToggleDebug: () -> Unit,
     onToggleBreakpoint: () -> Unit,
+    onGotoDefinition: () -> Unit,
+    onFindReferences: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -475,21 +581,11 @@ private fun ProjectToolbar(
                 tint = if (findVisible) IdeaColors.Accent else IdeaColors.TextDim,
             )
         }
-        IconButton(onClick = onComplete) {
-            Text("补全", color = IdeaColors.TextDim, fontSize = 11.sp)
-        }
-        TextButton(onClick = onToggleDebug) {
-            Text(
-                text = "调试",
-                color = if (debugVisible) IdeaColors.Accent else IdeaColors.TextDim,
-                fontSize = 11.sp,
-            )
-        }
         IconButton(onClick = onToggleConsole) {
             Icon(
                 if (consoleVisible) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
                 contentDescription = "控制台",
-                tint = IdeaColors.TextDim,
+                tint = if (consoleVisible) IdeaColors.Accent else IdeaColors.TextDim,
             )
         }
         Box {
@@ -508,6 +604,28 @@ private fun ProjectToolbar(
                 DropdownMenuItem(
                     text = { Text("切换断点（当前行）", color = IdeaColors.Text, fontSize = 13.sp) },
                     onClick = onToggleBreakpoint,
+                )
+                DropdownMenuItem(
+                    text = { Text("跳转到定义", color = IdeaColors.Text, fontSize = 13.sp) },
+                    onClick = onGotoDefinition,
+                )
+                DropdownMenuItem(
+                    text = { Text("查找引用", color = IdeaColors.Text, fontSize = 13.sp) },
+                    onClick = onFindReferences,
+                )
+                DropdownMenuItem(
+                    text = { Text("手动触发补全", color = IdeaColors.Text, fontSize = 13.sp) },
+                    onClick = onComplete,
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (debugVisible) "隐藏调试面板" else "显示调试面板",
+                            color = IdeaColors.Text,
+                            fontSize = 13.sp,
+                        )
+                    },
+                    onClick = onToggleDebug,
                 )
                 DropdownMenuItem(
                     text = { Text("导出项目为 zip", color = IdeaColors.Text, fontSize = 13.sp) },

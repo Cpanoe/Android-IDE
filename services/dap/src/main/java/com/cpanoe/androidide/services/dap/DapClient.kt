@@ -68,7 +68,8 @@ class DapClient(
             onLog?.invoke("调试尚未连接，忽略命令 $command")
             return null
         }
-        return conn.request(command, arguments, timeoutMs)
+        // DAP 的响应体（body）永远是对象，所以这里收窄成 JSONObject
+        return conn.request(command, arguments, timeoutMs) as? JSONObject
     }
 
     /** 握手：initialize → 等 initialized 事件 → setBreakpoints → configurationDone。 */
