@@ -48,7 +48,10 @@ jobs:
           # Java：x11/cups 这类仅用于编译 JVM 图形/打印模块的头文件依赖直接装预编译包（-i）
           - group: java
             install_deps: "true"
-            packages: openjdk-21
+            # pulseaudio 是 alsa-plugins（openjdk 的构建依赖）的依赖，而它需要 libsndfile。
+            # 只写 openjdk-21 时，间接依赖 libsndfile 没有被构建，meson 会报
+            # `Dependency "sndfile" not found`；显式列出这两个包让依赖链完整解析。
+            packages: libsndfile pulseaudio openjdk-21
           # C/C++：clang/clangd/lld/lldb 全部由 termux 的 libllvm 配方产出（LLVM 21.1.8，
           # 内置 target 为 aarch64，clangd 在 clang-tools-extra 里，LLDB_ENABLE_PYTHON=ON）。
           # 依赖（libc++ / libffi / libxml2 / ncurses / zlib / zstd）用预编译包，编译时间已经很长。
