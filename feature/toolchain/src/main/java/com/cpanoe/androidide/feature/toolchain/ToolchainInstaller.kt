@@ -50,7 +50,7 @@ class ToolchainInstaller(
             }
 
             onProgress(Progress("解压到 ${paths.prefix.path}", 0.85f))
-            TarGzExtractor.extract(FileInputStream(archive), paths.prefix.parentFile)
+            extractWithProgress(FileInputStream(archive), onProgress)
             archive.delete()
             onProgress(Progress("安装完成", 1f))
         }
@@ -63,8 +63,27 @@ class ToolchainInstaller(
         runCatching {
             require(archive.isFile) { "文件不存在：${archive.path}" }
             onProgress(Progress("解压 ${archive.name}"))
-            TarGzExtractor.extract(FileInputStream(archive), paths.prefix.parentFile)
+            extractWithProgress(FileInputStream(archive), onProgress)
             onProgress(Progress("安装完成", 1f))
+        }
+    }
+
+    /**
+     * 解压并汇报进度。
+     *
+     * JDK 那种包解开有上万个文件，界面如果一直停在「解压中」会让人以为卡死，
+     * 所以每 200 个条目回调一次进度条文案（精确百分比意义不大，条目数更直观）。
+     */
+    private fun extractWithProgress(
+        input: java.io.InputStream,
+        onProgress: (Progress) -> Unit,
+    ) {
+        var count = 0
+        TarGzExtractor.extract(input, paths.prefix.parentFile) { _ ->
+            count++
+            if (count % 200 == 0) {
+                onProgress(Progress("解压中… 已解压 $count 个条目", 0.85f))
+            }
         }
     }
 
