@@ -24,13 +24,13 @@ class RunController(
 
     enum class Kind { SYSTEM, INFO, STDOUT, STDERR }
 
-    data class Line(val id: Long, val text: String, val kind: Kind, val location: SourceLocation? = null)
-
-    /**
-     * 编译器的报错行里带的位置信息，例如 `main.c:6:12: error: ...`。
-     * 有它就说明这一行可以点击跳转（[FeatureRun] 的 ConsolePanel 会用）。
-     */
-    data class SourceLocation(val path: String, val line: Int, val column: Int)
+    data class Line(
+        val id: Long,
+        val text: String,
+        val kind: Kind,
+        /** 编译器报错行里的位置；有它就说明这一行可以点击跳转。 */
+        val location: CompileErrorParser.Location? = null,
+    )
 
 
     data class State(
@@ -202,39 +202,10 @@ class RunController(
 
     private fun emit(kind: Kind, text: String) {
         if (text.isEmpty()) return
-        val line = Line(nextId(), text, kind, parseLocation(text))
+        val line = Line(nextId(), text, kind, CompileErrorParser.parse(text))
         _state.update { it.copy(lines = it.lines + line) }
     }
 
-    /**
-     * 从编译器/解释器输出里认出「文件:行:列:」。
-     *
-     * clang / gcc 的格式是 `/path/main.c:6:12: error: ...`，javac 是 `Main.java:5: error: ...`，
-     * CPython 的 traceback 是 `File "/path/main.py", line 3`。三种都尽量认出来，
-     * 认不出就返回 null（这一行就只是普通文本，不可点击）。
-     */
-    private fun parseLocation(text: String): SourceLocation? {
-        val trimmed = text.trimStart()
-        val colon = LOCATION_REGEX.find(trimmed)
-        if (colon != null) {
-            val path = colon.groupValues[1]
-            val line = colon.groupValues[2].toIntOrNull() ?: return null
-            val column = colon.groupValues[3].toIntOrNull() ?: 1
-            return SourceLocation(path, line, column)
-        }
-        val traceback = TRACEBACK_REGEX.find(trimmed) ?: return null
-        val path = traceback.groupValues[1]
-        val line = traceback.groupValues[2].toIntOrNull() ?: return null
-        return SourceLocation(path, line, 1)
-    }
 
     private fun nextId(): Long = ++lineSeq
-
-    private companion object {
-        /** `main.c:6:12: error: ...` / `Main.java:5: error: ...`（列号可省略）。 */
-        val LOCATION_REGEX = Regex("^([^\\s:][^:]*?\\.(?:c|cc|cpp|cxx|h|hpp|java|py)):(\\d+)(?::(\\d+))?:")
-
-        /** `File "/data/.../main.py", line 3` */
-        val TRACEBACK_REGEX = Regex("^File \"([^\"]+\\.py)\", line (\\d+)")
-    }
 }
