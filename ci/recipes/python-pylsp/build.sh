@@ -33,6 +33,17 @@ termux_step_make_install() {
 		fi
 	done
 
-	# 自检：装完必须能找到模块，否则构建直接失败（避免"看起来成功但用不了"）。
-	"$TERMUX_PREFIX/bin/python${TERMUX_PYTHON_VERSION}" -c "import pylsp, pyflakes, debugpy; print('pylsp ok')"
+	# 自检：装完必须能找到模块目录，否则构建直接失败（避免"看起来成功但用不了"）。
+	# 注意：这里不能真的执行目标 python3.14 —— 它是 aarch64 二进制，在 x86_64 构建机上会
+	# 报 `cannot execute binary file: Exec format error`（第一次就是这样失败的）。
+	local site_packages="$TERMUX_PREFIX/lib/python${TERMUX_PYTHON_VERSION}/site-packages"
+	for module in pylsp pyflakes pycodestyle debugpy ujson; do
+		if [ ! -d "$site_packages/$module" ] && [ ! -f "$site_packages/$module.py" ]; then
+			termux_error_exit "python-pylsp 安装不完整：缺少 $site_packages/$module"
+		fi
+	done
+	if [ ! -x "$TERMUX_PREFIX/bin/pylsp" ]; then
+		termux_error_exit "python-pylsp 安装不完整：缺少 $TERMUX_PREFIX/bin/pylsp"
+	fi
+	echo "python-pylsp 安装完成：pylsp / pyflakes / pycodestyle / debugpy / ujson"
 }
