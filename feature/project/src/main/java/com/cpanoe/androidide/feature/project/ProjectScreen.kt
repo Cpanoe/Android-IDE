@@ -77,6 +77,7 @@ import com.cpanoe.androidide.feature.debug.DebugPanel
 import com.cpanoe.androidide.feature.debug.DebugViewModel
 import com.cpanoe.androidide.feature.run.ConsolePanel
 import com.cpanoe.androidide.feature.run.RunController
+import com.cpanoe.androidide.feature.run.SourcePaths
 import com.cpanoe.androidide.services.lsp.LspLocation
 import com.cpanoe.androidide.uikit.IdeaColors
 import kotlinx.coroutines.launch
@@ -378,7 +379,13 @@ fun ProjectScreen(
                     onSendStdin = runController::sendStdin,
                     onOpenLocation = { path, line ->
                         // 编译器报错行点击 → 打开对应文件并跳到该行（line 是 1 基）。
-                        val relative = viewModel.relativePathOf(path)
+                        // javac 可能只给 "Main.java"，clang 给绝对路径 —— 统一换算成项目内相对路径。
+                        val projectDir = viewModel.projectDirOrNull()
+                        val relative = if (projectDir != null) {
+                            SourcePaths.toProjectRelative(java.io.File(projectDir), path)
+                        } else {
+                            viewModel.relativePathOf(path)
+                        }
                         if (relative != null && state.project != null) {
                             scope.launch {
                                 viewModel.openFile(relative)

@@ -369,6 +369,10 @@ class ProjectFilesViewModel(
         }
     }
 
+    /** 当前项目的根目录（绝对路径）。 */
+    fun projectDirOrNull(): String? =
+        runCatching { repository.projectDir(projectId).absolutePath }.getOrNull()
+
     /** 绝对路径 → 项目内相对路径；不在项目里返回 null。 */
     fun relativePathOf(absolutePath: String): String? = runCatching {
         val root = repository.projectDir(projectId).canonicalFile
