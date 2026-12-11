@@ -109,12 +109,12 @@ object RunPlan {
         val flags = mutableListOf(compiler, "-O2", "-Wall")
         if (cpp) flags += listOf("-std=c++17", "-stdlib=libc++")
         // 链接参数：
-        //  - /system/lib64/arm64 是 x86_64 主机 + ARM 转译（MuMu 等模拟器）上真实存在的 arm64 bionic 库目录，
-        //    不加的话 clang 会去找 /system/lib64 里的 x86_64 库并报 incompatible with aarch64linux；
-        //    真机没有这个目录，-L 指向不存在的路径无副作用。
+        //  - 系统 bionic 库目录随设备而变：真 arm64 设备是 /system/lib64；
+        //    x86_64 宿主 + ARM 转译（MuMu 等模拟器）是 /system/lib64/arm64。
+        //    用 systemLibDir() 运行时探测，避免把模拟器路径带到真机上。
         //  - prefix/lib 提供 libc++_shared.so / libunwind.a。
         val linkFlags = buildList {
-            add("-L/system/lib64/arm64")
+            add("-L" + systemLibDir())
             add("-L" + paths.libDir.absolutePath)
             add("-lm")
         }
@@ -222,6 +222,24 @@ object RunPlan {
             .toList()
 
     private const val BUILD_DIR = "build"
+
+    /** 真 arm64 设备上的 bionic 库目录。 */
+    internal const val SYSTEM_LIB_DIR = "/system/lib64"
+
+    /** x86_64 宿主 + ARM 转译（MuMu 等模拟器）上额外的 arm64 库目录。 */
+    internal const val ARM64_TRANSLATION_LIB_DIR = "/system/lib64/arm64"
+
+    /**
+     * 选一个真实存在的系统库目录给 `-L`。
+     *
+     * 转译环境里 `/system/lib64` 放的是宿主的 x86_64 库，arm64 的 bionic 库在
+     * `/system/lib64/arm64`；真机上反过来只有 `/system/lib64`。所以运行时探测，
+     * 而不是把模拟器路径写死（写死的后果是真机链接失败）。
+     *
+     * @param exists 便于单测注入，默认查文件系统。
+     */
+    internal fun systemLibDir(exists: (String) -> Boolean = { File(it).isDirectory }): String =
+        if (exists(ARM64_TRANSLATION_LIB_DIR)) ARM64_TRANSLATION_LIB_DIR else SYSTEM_LIB_DIR
 
     /** 匹配源文件里的 `package foo.bar;`（允许前导空白与注释行）。 */
     private val PACKAGE_REGEX = Regex("(?m)^\\s*package\\s+([A-Za-z_][\\w.]*)\\s*;")

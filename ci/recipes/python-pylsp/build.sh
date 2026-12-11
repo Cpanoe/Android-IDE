@@ -1,3 +1,8 @@
+# Termux build-package.sh wants a license file inside the package source tree.
+# This package has no upstream tarball (TERMUX_PKG_SKIP_SRC_EXTRACT=true), so
+# provide the license ourselves before the license check runs.
+mkdir -p "$TERMUX_PKG_SRCDIR"
+cp "$TERMUX_PKG_BUILDER_DIR/LICENSE" "$TERMUX_PKG_SRCDIR/LICENSE"
 TERMUX_PKG_HOMEPAGE=https://github.com/python-lsp/python-lsp-server
 TERMUX_PKG_DESCRIPTION="Python LSP server + debugpy, bundled into the IDE toolchain (offline)"
 TERMUX_PKG_LICENSE="MIT"

@@ -154,7 +154,7 @@ class RunPlanTest {
         assertTrue(compile.contains(File(root, "main.c").absolutePath))
         assertTrue(compile.contains("-lm"))
         // 模拟器（x86_64 主机 + ARM 转译）上必须带上 arm64 的 bionic 库目录，否则 ld.lld 会挑到 x86_64 的 libc
-        assertTrue(compile.contains("-L/system/lib64/arm64"))
+        assertTrue(compile.contains("-L" + RunPlan.SYSTEM_LIB_DIR))
         assertEquals("-L" + paths.libDir.absolutePath, compile[compile.indexOf("-lm") - 1])
         // 产物必须是 build/app，运行命令直接执行它
         val binary = File(root, "build/app").absolutePath
@@ -342,5 +342,28 @@ class RunPlanTest {
         )
 
         assertEquals("Main", plan.commands[1].spec.command.last())
+    }
+
+    // systemLibDir: real arm64 device has only /system/lib64;
+    // x86_64 host + ARM translation (MuMu) also has /system/lib64/arm64, prefer it.
+    @Test
+    fun systemLibDirPrefersArm64TranslationDirWhenPresent() {
+        assertEquals(
+            RunPlan.ARM64_TRANSLATION_LIB_DIR,
+            RunPlan.systemLibDir(exists = { true }),
+        )
+    }
+
+    @Test
+    fun systemLibDirFallsBackToSystemLib64() {
+        assertEquals(
+            RunPlan.SYSTEM_LIB_DIR,
+            RunPlan.systemLibDir(exists = { it == RunPlan.SYSTEM_LIB_DIR }),
+        )
+    }
+
+    @Test
+    fun systemLibDirFallsBackWhenNothingExists() {
+        assertEquals(RunPlan.SYSTEM_LIB_DIR, RunPlan.systemLibDir(exists = { false }))
     }
 }
