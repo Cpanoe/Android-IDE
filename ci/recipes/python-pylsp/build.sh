@@ -41,9 +41,18 @@ EOF
 	du -sh "$site" 2>/dev/null || true
 
 	# File-level self check: never execute the target python here.
+	# NOTE: `ls -d a b c` fails if ANY argument is missing, which made an
+	# earlier version report every package as missing - test one path at a time.
 	local missing=""
 	for module in pylsp pyflakes pycodestyle debugpy ujson; do
-		if ! ls -d "$site/$module" "$site/$module.py" >/dev/null 2>&1; then
+		local hit=0
+		[ -d "$site/$module" ] && hit=1
+		[ -f "$site/$module.py" ] && hit=1
+		local d
+		for d in "$site/$module"-*.dist-info; do
+			[ -d "$d" ] && hit=1
+		done
+		if [ "$hit" = "0" ]; then
 			missing="$missing $module"
 		fi
 	done
@@ -53,6 +62,7 @@ EOF
 	if [ ! -x "$TERMUX_PREFIX/bin/pylsp" ]; then
 		termux_error_exit "python-pylsp incomplete: no $TERMUX_PREFIX/bin/pylsp"
 	fi
+	echo "python-pylsp check passed"
 
 	echo "python-pylsp installed: pylsp / pyflakes / pycodestyle / debugpy / ujson"
 }

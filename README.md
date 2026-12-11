@@ -19,7 +19,7 @@
 | 运行引擎：编译/运行命令、工具链环境变量、stdout/stderr 实时输出、停止、stdin、退出码与耗时 | ✅ | 运行窗口截图 |
 | CPython 3.14 本地运行 | ✅ | `Hello from PyDemo (Python)`、`退出码 0，用时 417 ms` |
 | 工具链管理：tar.gz 解包（保留执行位与软链）、sha256 校验、多镜像下载、离线导入 | ✅ | `usr/lib/libz.so.1.4`、`usr/bin/python3` 实测 |
-| LSP 客户端（JSON-RPC 分帧、进程管理、诊断波浪线、补全弹窗、跳转到定义、查找引用；pylsp 需装 `pyflakes` 才有诊断） | ✅ | 四项能力先用假服务器验证；**真 clangd 21.1.8 与真 pylsp 1.15.0 都已在设备上跑通**（状态栏 `智能提示：clangd` / `智能提示：python-lsp-server`，故意写错的代码出现波浪线） |
+| LSP 客户端（JSON-RPC 分帧、进程管理、诊断波浪线、补全弹窗、跳转到定义、查找引用；pylsp 需装 `pyflakes` 才有诊断） | ✅ | 假服务器验过四项能力；**真 clangd 21.1.8 / 真 pylsp 1.15.0 在设备上跑通**：诊断波浪线、跳定义、查引用；真 clangd 补全实测输入 `pri` 弹出 `PRIb16/PRIb32/…` 并正确插入（`docs/screenshots/20-clangd-completion.png`） |
 | **C 编译运行**（clang 21.1.8，IDE 内一键：编译→执行→输出） | ✅ | `Hello from CDemo (C)`、`退出码 0，用时 1184 ms`，见 [截图](docs/screenshots/07-run-c.png) |
 | **C++ 编译运行**（clang++ 21.1.8 + libc++ + 线程） | ✅ | `Hello from CppDemo (C++)`、`退出码 0`，见 [截图](docs/screenshots/08-run-cpp.png) |
 | DAP 客户端（协议层、debugpy 启动器、断点/单步/变量/调用栈/求值 UI） | 🟡（失败路径验证） | 面板显示「No module named debugpy」 |
