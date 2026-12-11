@@ -28,3 +28,5 @@ captures/
 # 工具链产物（体积大，不进仓库，由 tools/fetch-toolchains.ps1 拉取）
 app/src/main/assets/toolchain/
 toolchain/out/
+
+ico-transparent.png

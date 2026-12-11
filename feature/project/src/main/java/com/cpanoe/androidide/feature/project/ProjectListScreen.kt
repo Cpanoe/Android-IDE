@@ -1,5 +1,7 @@
 package com.cpanoe.androidide.feature.project
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -176,6 +178,21 @@ fun ProjectListScreen(
                         DropdownMenuItem(
                             text = { MenuLabel("运行环境自检") },
                             onClick = { showMenu = false; onOpenProbe() },
+                        )
+                        HorizontalDivider(color = IdeaColors.Border)
+                        DropdownMenuItem(
+                            text = { MenuLabel("GitHub 仓库") },
+                            onClick = {
+                                showMenu = false
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://github.com/Cpanoe/Android-IDE"),
+                                        ),
+                                    )
+                                }
+                            },
                         )
                     }
                 }
