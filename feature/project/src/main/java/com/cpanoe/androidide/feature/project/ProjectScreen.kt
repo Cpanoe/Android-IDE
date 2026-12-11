@@ -55,7 +55,6 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,7 +118,8 @@ fun ProjectScreen(
     var settingsVisible by remember { mutableStateOf(false) }
     var debugVisible by remember { mutableStateOf(false) }
     // 项目树可收起，像 IDEA 一样把空间让给编辑器。
-    var treeVisible by rememberSaveable { mutableStateOf(true) }
+    // 项目树可收起，像 IDEA 一样把空间让给编辑器；默认收起，运行时先看到代码。
+    var treeVisible by remember { mutableStateOf(false) }
     var editorRef by remember { mutableStateOf<io.github.rosemoe.sora.widget.CodeEditor?>(null) }
     var pendingSeek by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var references by remember { mutableStateOf<List<LspLocation>?>(null) }
