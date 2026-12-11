@@ -203,9 +203,23 @@ class RunController(
     private fun emit(kind: Kind, text: String) {
         if (text.isEmpty()) return
         val line = Line(nextId(), text, kind, CompileErrorParser.parse(text))
-        _state.update { it.copy(lines = it.lines + line) }
+        _state.update { current ->
+            val appended = current.lines + line
+            // 控制台只保留最近 MAX_LINES 行：长输出（死循环 print、编译大项目）不会把内存吃光。
+            val trimmed = if (appended.size > MAX_LINES) {
+                appended.subList(appended.size - MAX_LINES, appended.size)
+            } else {
+                appended
+            }
+            current.copy(lines = trimmed)
+        }
     }
 
 
     private fun nextId(): Long = ++lineSeq
+
+    companion object {
+        /** 控制台最多保留的行数；超出后丢弃最旧的（滚动条会显示最新的）。 */
+        const val MAX_LINES = 2000
+    }
 }

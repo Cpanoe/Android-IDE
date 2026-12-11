@@ -270,6 +270,11 @@ private fun createEditor(
         symbolPairAutoCompletion = true
         highlightMatchingDelimiters = true
     }
+    // 补全弹窗最多占屏幕 1/3，避免在手机上把正在写的几行全挡住。
+    runCatching {
+        editor.getComponent(io.github.rosemoe.sora.widget.component.EditorAutoCompletion::class.java)
+            .setMaxHeight((editor.resources.displayMetrics.heightPixels * 0.33f).toInt())
+    }
 
     val scope = LanguageScope.ofPath(filePath)
     if (scope == null) {
