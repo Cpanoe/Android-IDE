@@ -22,6 +22,7 @@ import com.cpanoe.androidide.services.lsp.LspCompletionItem
  */
 class LspLanguage(
     private val delegate: Language,
+    private val filePath: String,
     private val completionSource: (line: Int, column: Int) -> List<LspCompletionItem>,
 ) : Language {
 
@@ -38,7 +39,6 @@ class LspLanguage(
         val items = runCatching {
             completionSource(position.line, position.column)
         }.getOrElse { emptyList() }
-        if (items.isEmpty()) return
 
         var prefixLength = 0
         var index = position.column - 1
@@ -51,11 +51,37 @@ class LspLanguage(
                 break
             }
         }
+        val prefix = buildString {
+            for (i in position.column - prefixLength until position.column) {
+                runCatching { content.charAt(position.line, i) }.getOrNull()?.let { append(it) }
+            }
+        }
 
+        var added = 0
+
+        // 1) 模板：sout / psvm / main 这类，手机上没有 Tab，靠回车展开。
+        Snippets.snippetCandidates(filePath, prefix)
+            .sortedByDescending { it.trigger.length }
+            .forEach { snippet ->
+                publisher.addItem(SnippetCompletionItem(snippet, prefixLength))
+                added++
+            }
+
+        // 2) 语言服务器给的候选。
         items.forEach { item ->
             publisher.addItem(LspCompletionItemWrapper(item, prefixLength))
+            added++
         }
-        publisher.updateList()
+
+        // 3) 没连上语言服务器时也有基础关键字提示。
+        if (items.isEmpty()) {
+            Snippets.wordCandidates(filePath, prefix).forEach { word ->
+                publisher.addItem(KeywordCompletionItem(word, prefixLength))
+                added++
+            }
+        }
+
+        if (added > 0) publisher.updateList()
     }
 
     override fun getIndentAdvance(content: ContentReference, line: Int, column: Int): Int =
@@ -92,6 +118,53 @@ class LspLanguage(
         ) {
             val start = (column - prefixLength).coerceAtLeast(0)
             runCatching { content.replace(line, start, line, column, item.insertText) }
+        }
+    }
+
+    /** 代码模板：回车后整段插入，并把光标放到 `|` 标记处。 */
+    private class SnippetCompletionItem(
+        private val snippet: Snippets.Snippet,
+        prefixLength: Int,
+    ) : CompletionItem(snippet.label, snippet.detail) {
+
+        init {
+            this.prefixLength = prefixLength
+        }
+
+        override fun performCompletion(
+            editor: CodeEditor,
+            content: Content,
+            line: Int,
+            column: Int,
+        ) {
+            val start = (column - prefixLength).coerceAtLeast(0)
+            runCatching {
+                val base = content.getCharIndex(line, start)
+                content.replace(line, start, line, column, snippet.insertText)
+                val caret = (base + snippet.caretOffset).coerceIn(0, content.length)
+                editor.setSelection(caret, caret)
+            }
+        }
+    }
+
+    /** 没有语言服务器时的关键字候选。 */
+    private class KeywordCompletionItem(
+        private val word: String,
+        prefixLength: Int,
+    ) : CompletionItem(word, "关键字") {
+
+        init {
+            this.prefixLength = prefixLength
+        }
+
+        override fun performCompletion(
+            editor: CodeEditor,
+            content: Content,
+            line: Int,
+            column: Int,
+        ) {
+            val start = (column - prefixLength).coerceAtLeast(0)
+            runCatching { content.replace(line, start, line, column, word) }
         }
     }
 

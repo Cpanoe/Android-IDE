@@ -73,7 +73,8 @@ object RunPlan {
         )
         val mainClass = entryName(project, projectDir)
         val run = ProcessRunner.Spec(
-            command = listOf(java, "-cp", classesDir.absolutePath, mainClass) + runArgs(project),
+            command = listOf(java) + androidJvmFlags(paths) +
+                listOf("-cp", classesDir.absolutePath, mainClass) + runArgs(project),
             env = env,
             workDir = projectDir,
         )
@@ -84,6 +85,23 @@ object RunPlan {
             ),
         )
     }
+
+    /**
+     * Android 上跑 HotSpot 的一组保守参数。
+     *
+     * 真机实测 `java` 会以 139（SIGSEGV）退出：压缩指针 / 压缩类指针在部分设备上初始化就崩，
+     * 分层编译的 C1/C2 也会和 arm64 的链接方式打架。这里统一降级到最保守配置（更慢但先能跑），
+     * 同时把 java.io.tmpdir 指到 prefix/tmp，避免默认写 /tmp 失败。
+     */
+    private fun androidJvmFlags(paths: ToolchainPaths): List<String> = listOf(
+        "-XX:-UseCompressedOops",
+        "-XX:-UseCompressedClassPointers",
+        "-XX:+UseSerialGC",
+        "-XX:TieredStopAtLevel=1",
+        "-Xmx256m",
+        "-Xss2m",
+        "-Djava.io.tmpdir=" + paths.tmpDir.absolutePath,
+    )
 
     private fun cPlan(
         project: Project,

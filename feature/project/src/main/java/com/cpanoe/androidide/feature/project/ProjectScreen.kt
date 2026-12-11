@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -54,6 +55,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,6 +118,8 @@ fun ProjectScreen(
     var findVisible by remember { mutableStateOf(false) }
     var settingsVisible by remember { mutableStateOf(false) }
     var debugVisible by remember { mutableStateOf(false) }
+    // 项目树可收起，像 IDEA 一样把空间让给编辑器。
+    var treeVisible by rememberSaveable { mutableStateOf(true) }
     var editorRef by remember { mutableStateOf<io.github.rosemoe.sora.widget.CodeEditor?>(null) }
     var pendingSeek by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var references by remember { mutableStateOf<List<LspLocation>?>(null) }
@@ -269,6 +273,8 @@ fun ProjectScreen(
                     goToLineInput = ""
                     goToLineVisible = true
                 },
+                treeVisible = treeVisible,
+                onToggleTree = { treeVisible = !treeVisible },
             )
 
             // 跳转定义：同一个文件时不会重建编辑器（key 没变），所以用这个 effect 统一处理光标定位。
@@ -283,18 +289,20 @@ fun ProjectScreen(
             HorizontalDivider(color = IdeaColors.Border)
 
             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                FileTreePane(
-                    entries = state.entries,
-                    activePath = state.activePath,
-                    modifier = Modifier.width(168.dp).fillMaxHeight(),
-                    onOpenFile = viewModel::openFile,
-                    onNewEntry = { parentDir, directory ->
-                        treeDialog = TreeDialog.NewEntry(parentDir, directory)
-                    },
-                    onRename = { entry -> treeDialog = TreeDialog.Rename(entry) },
-                    onDelete = { entry -> treeDialog = TreeDialog.Delete(entry) },
-                )
-                VerticalDivider(color = IdeaColors.Border)
+                if (treeVisible) {
+                    FileTreePane(
+                        entries = state.entries,
+                        activePath = state.activePath,
+                        modifier = Modifier.width(168.dp).fillMaxHeight(),
+                        onOpenFile = viewModel::openFile,
+                        onNewEntry = { parentDir, directory ->
+                            treeDialog = TreeDialog.NewEntry(parentDir, directory)
+                        },
+                        onRename = { entry -> treeDialog = TreeDialog.Rename(entry) },
+                        onDelete = { entry -> treeDialog = TreeDialog.Delete(entry) },
+                    )
+                    VerticalDivider(color = IdeaColors.Border)
+                }
 
                 Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
                     TabStrip(
@@ -847,6 +855,8 @@ private fun ProjectToolbar(
     onFindReferences: () -> Unit,
     onSearchInProject: () -> Unit,
     onGoToLine: () -> Unit,
+    treeVisible: Boolean,
+    onToggleTree: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -869,6 +879,13 @@ private fun ProjectToolbar(
         )
         project?.language?.let { LanguageBadge(it) }
         Spacer(Modifier.weight(1f))
+        IconButton(onClick = onToggleTree, modifier = Modifier.width(36.dp)) {
+            Icon(
+                Icons.Default.Menu,
+                contentDescription = if (treeVisible) "收起项目树" else "展开项目树",
+                tint = if (treeVisible) IdeaColors.Accent else IdeaColors.TextDim,
+            )
+        }
         TextButton(onClick = onSave, enabled = dirty) {
             Text(if (dirty) "保存 *" else "已保存", fontSize = 12.sp)
         }

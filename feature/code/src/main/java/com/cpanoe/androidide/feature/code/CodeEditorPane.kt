@@ -1,6 +1,7 @@
 package com.cpanoe.androidide.feature.code
 
 import android.graphics.Typeface
+import android.view.KeyEvent
 import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,6 +42,7 @@ import com.cpanoe.androidide.services.lsp.LspCompletionItem
 import com.cpanoe.androidide.services.lsp.LspDiagnostic
 import com.cpanoe.androidide.services.lsp.LspSeverity
 import io.github.rosemoe.sora.event.ContentChangeEvent
+import io.github.rosemoe.sora.event.EditorKeyEvent
 import io.github.rosemoe.sora.event.SelectionChangeEvent
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticDetail
 import io.github.rosemoe.sora.lang.diagnostic.DiagnosticRegion
@@ -278,7 +280,7 @@ private fun createEditor(
                 val wrapped = if (completionSource == null) {
                     language
                 } else {
-                    LspLanguage(language, completionSource)
+                    LspLanguage(language, filePath, completionSource)
                 }
                 editor.setEditorLanguage(wrapped)
             }
@@ -306,7 +308,51 @@ private fun createEditor(
     editor.subscribeEvent(SelectionChangeEvent::class.java) { event, _ ->
         onCursorChange(event.right.line, event.right.column)
     }
+
+    // 手机上通常没有 Tab 键，用回车承担「确认补全 / 展开模板」。
+    editor.subscribeEvent(EditorKeyEvent::class.java) { event, _ ->
+        if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_ENTER) {
+            val handled = runCatching {
+                val completion = editor.getComponent(EditorAutoCompletion::class.java)
+                if (completion != null && completion.isShowing) {
+                    completion.select(0)
+                } else {
+                    expandSnippetAtCaret(editor, filePath)
+                }
+            }.getOrDefault(false)
+            if (handled) {
+                event.result(true)
+                event.intercept()
+            }
+        }
+    }
     return editor
+}
+
+/**
+ * 光标前是一个模板触发词（sout / psvm / main …）时，回车直接展开成整段代码。
+ *
+ * 只在「整行只有这个词」时展开，避免把普通变量名 main 误替换成函数定义。
+ */
+private fun expandSnippetAtCaret(editor: CodeEditor, filePath: String): Boolean {
+    val text = runCatching { editor.text }.getOrNull() ?: return false
+    val cursor = editor.cursor
+    val line = cursor.leftLine
+    val column = cursor.leftColumn
+    val lineText = runCatching { text.getLineString(line) }.getOrNull() ?: return false
+    if (column > lineText.length) return false
+    val beforeCaret = lineText.substring(0, column)
+    val word = beforeCaret.trimStart()
+    if (word.isEmpty() || word.any { !it.isLetterOrDigit() && it != '_' }) return false
+    val snippet = Snippets.matchTrigger(filePath, word) ?: return false
+    return runCatching {
+        val start = column - word.length
+        text.replace(line, start, line, column, snippet.insertText)
+        val base = text.getCharIndex(line, start)
+        val caret = (base + snippet.caretOffset).coerceIn(0, text.length)
+        editor.setSelection(caret, caret)
+        true
+    }.getOrDefault(false)
 }
 
 /** 编辑器工具栏「补全」按钮用：手动触发一次补全。 */
