@@ -1,3 +1,9 @@
+# Regenerate app launcher icons from ico.png.
+#   powershell -File tools/make-icons.ps1          -> use ico.png as-is (black background kept)
+#   powershell -File tools/make-icons.ps1 -Alpha   -> flood-fill the four black corners to transparent first
+# Keep this file ASCII-only: Windows PowerShell 5.1 reads BOM-less UTF-8 as ANSI and would break on CJK text.
+param([switch]$Alpha)
+
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
@@ -71,19 +77,21 @@ public static class IconAlpha
 Add-Type -TypeDefinition $code -ReferencedAssemblies System.Drawing
 
 $root = Split-Path -Parent $PSScriptRoot
-$src = Join-Path $root 'ico.png'
-$transparent = Join-Path $root 'ico-transparent.png'
-[IconAlpha]::MakeCornerBackgroundTransparent($src, $transparent)
+$sourcePng = Join-Path $root 'ico.png'
+$imageSource = $sourcePng
+if ($Alpha) {
+    $alphaPng = Join-Path $root 'ico-transparent.png'
+    [IconAlpha]::MakeCornerBackgroundTransparent($sourcePng, $alphaPng)
+    $imageSource = $alphaPng
+}
 
 $map = @{ 'mdpi' = 48; 'hdpi' = 72; 'xhdpi' = 96; 'xxhdpi' = 144; 'xxxhdpi' = 192 }
-$image = [System.Drawing.Image]::FromFile($transparent)
-foreach ($key in $map.Keys)
-{
+$image = [System.Drawing.Image]::FromFile($imageSource)
+foreach ($key in $map.Keys) {
     $size = $map[$key]
     $dir = Join-Path $root "app\src\main\res\mipmap-$key"
     New-Item -ItemType Directory -Force $dir | Out-Null
-    foreach ($name in @('ic_launcher', 'ic_launcher_round'))
-    {
+    foreach ($name in @('ic_launcher', 'ic_launcher_round')) {
         $bmp = New-Object System.Drawing.Bitmap $size, $size
         $g = [System.Drawing.Graphics]::FromImage($bmp)
         $g.Clear([System.Drawing.Color]::Transparent)
@@ -96,4 +104,4 @@ foreach ($key in $map.Keys)
     }
 }
 $image.Dispose()
-Write-Host "done: $transparent"
+Write-Host "icons generated from $imageSource"
