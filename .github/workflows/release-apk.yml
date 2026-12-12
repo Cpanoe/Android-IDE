@@ -52,7 +52,7 @@ jobs:
       - name: 编译单 APK（内置工具链）
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleDebug --console=plain -PbundledToolchain=toolchain-assets
+          bash ./gradlew :app:assembleDebug --console=plain -PbundledToolchain=toolchain-assets
           cp app/build/outputs/apk/debug/app-debug.apk Android-IDE-v0.1.0-arm64.apk
           ls -lh Android-IDE-v0.1.0-arm64.apk
 
