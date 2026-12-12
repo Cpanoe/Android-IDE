@@ -75,13 +75,15 @@ try {
         -Body ([System.Text.Encoding]::UTF8.GetBytes($refJson)) -ContentType 'application/json; charset=utf-8' | Out-Null
     Write-Host "refs/heads/$Branch -> $($commit.sha)"
 
-    $ErrorActionPreference = 'Continue'
-    git -c http.proxy= -c https.proxy= -c core.quotepath=false fetch --quiet "https://ghfast.top/https://github.com/$Repo.git" "+refs/heads/${Branch}:refs/remotes/upstream-mirror/${Branch}" 2>$null
-    $mirrored = (git rev-parse "refs/remotes/upstream-mirror/$Branch").Trim()
-    Write-Host "upstream now: $mirrored"
+    # Verify through the API (the mirrors can be stale and must not be trusted).
+    $head = Invoke-RestMethod -Uri "$api/git/ref/heads/$Branch" -Headers $headers -Method Get
+    if ($head.object.sha -ne $commit.sha) {
+        throw "remote $Branch is $($head.object.sha), expected $($commit.sha)"
+    }
+    Write-Host "upstream now: $($head.object.sha)"
     # Keep the local branch in step with what we just wrote through the API (same tree, different sha).
-    git update-ref "refs/heads/$Branch" $mirrored
-    Write-Host "local $Branch -> $mirrored"
+    git update-ref "refs/heads/$Branch" $commit.sha
+    Write-Host "local $Branch -> $($commit.sha)"
 }
 finally {
     Pop-Location
