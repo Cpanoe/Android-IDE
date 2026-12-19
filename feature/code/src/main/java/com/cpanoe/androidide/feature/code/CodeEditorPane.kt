@@ -83,6 +83,8 @@ fun CodeEditorPane(
     preferences: EditorPreferences = EditorPreferences(),
     /** 当前文件的断点行（0 基，与 Sora 的行号一致）；行号槽里画红点。 */
     breakpoints: Set<Int> = emptySet(),
+    /** 调试暂停时「正在执行」的行（0 基）；整行高亮 + 行号槽箭头，类似 IDEA 的执行点。 */
+    executionLine: Int? = null,
 ) {
     val context = LocalContext.current
     var editor by remember { mutableStateOf<CodeEditor?>(null) }
@@ -113,7 +115,10 @@ fun CodeEditorPane(
                     }
                     applyDiagnostics(view, diagnostics)
                     applyPreferences(view, preferences)
-                    if (view is BreakpointCodeEditor) view.breakpointLines = breakpoints
+                    if (view is BreakpointCodeEditor) {
+                        view.breakpointLines = breakpoints
+                        view.executionLine = executionLine
+                    }
                 },
                 onRelease = { view ->
                     if (editor === view) editor = null
@@ -268,19 +273,60 @@ private class BreakpointCodeEditor(context: android.content.Context) : CodeEdito
             }
         }
 
+    /** 调试暂停时正在执行的行（0 基）。 */
+    var executionLine: Int? = null
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFF04C4C.toInt()
         style = Paint.Style.FILL
     }
 
+    private val executionFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        // IDEA 深色主题里的执行行高亮：淡蓝背景。
+        color = 0x334A88C7
+        style = Paint.Style.FILL
+    }
+
+    private val executionArrowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF4A88C7.toInt()
+        style = Paint.Style.FILL
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        if (breakpointLines.isEmpty()) return
         val dp = getDpUnit()
-        val radius = 3.5f * dp
-        val cx = 7f * dp
         val offset = getOffsetY().toFloat()
         val lastLine = this.text.lineCount - 1
+
+        val exec = executionLine
+        if (exec != null && exec in 0..lastLine) {
+            val top = getRowTopOfText(exec) - offset
+            val bottom = getRowBottomOfText(exec) - offset
+            if (bottom >= 0 && top <= height) {
+                // 整行背景（覆盖折行的所有视觉行）。
+                canvas.drawRect(0f, top, width.toFloat(), bottom, executionFillPaint)
+                // 行号槽里的右向小箭头，表示当前执行点。
+                val cy = top + getRowHeightOfText() / 2f
+                val half = 3.5f * dp
+                val path = android.graphics.Path().apply {
+                    moveTo(3f * dp, cy - half)
+                    lineTo(10f * dp, cy)
+                    lineTo(3f * dp, cy + half)
+                    close()
+                }
+                canvas.drawPath(path, executionArrowPaint)
+            }
+        }
+
+        if (breakpointLines.isEmpty()) return
+        val radius = 3.5f * dp
+        val cx = 7f * dp
         for (line in breakpointLines) {
             if (line < 0 || line > lastLine) continue
             val top = getRowTopOfText(line) - offset

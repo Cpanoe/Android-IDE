@@ -47,9 +47,19 @@ class DebugViewModel(
         val log: List<String> = emptyList(),
         val breakpoints: BreakpointTable = BreakpointTable(emptyMap()),
         val evaluationResult: String? = null,
+        val selectedFrameId: Int? = null,
     ) {
         val isPaused: Boolean get() = state is DapState.Paused
         val isActive: Boolean get() = state is DapState.Running || state is DapState.Paused
+
+        /** 当前选中的栈帧（默认栈顶）：编辑器用它高亮「正在执行的那一行」。 */
+        val currentFrame: DapStackFrame?
+            get() = frames.firstOrNull { it.id == selectedFrameId } ?: frames.firstOrNull()
+
+        /** 供其他模块（不直接依赖 services:dap）读取当前执行位置。 */
+        val currentSourcePath: String? get() = currentFrame?.sourcePath
+        val currentLine: Int? get() = currentFrame?.line
+        val currentFrameId: Int? get() = currentFrame?.id
     }
 
     private val manager = DapManager(toolchainPaths)
@@ -67,6 +77,9 @@ class DebugViewModel(
         }
         viewModelScope.launch {
             manager.frames.collect { frames -> _ui.value = _ui.value.copy(frames = frames) }
+        }
+        viewModelScope.launch {
+            manager.selectedFrameId.collect { id -> _ui.value = _ui.value.copy(selectedFrameId = id) }
         }
         viewModelScope.launch {
             manager.variables.collect { variables -> _ui.value = _ui.value.copy(variables = variables) }

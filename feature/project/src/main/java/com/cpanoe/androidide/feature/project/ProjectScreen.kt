@@ -87,6 +87,7 @@ import com.cpanoe.androidide.feature.run.SourcePaths
 import com.cpanoe.androidide.services.lsp.LspLocation
 import com.cpanoe.androidide.uikit.IdeaColors
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 项目工作区：IDEA 的三段式布局。
@@ -139,6 +140,34 @@ fun ProjectScreen(
     var searchHits by remember { mutableStateOf<List<ProjectSearchHit>?>(null) }
     var searchRunning by remember { mutableStateOf(false) }
     val context = LocalContext.current
+
+    // 当前暂停帧：用于自动打开暂停所在文件、滚动到执行行并高亮（模仿 IDEA 当前执行点）。
+    val pausedActive = debugState.isPaused
+    val pausedPath = if (pausedActive) debugState.currentSourcePath else null
+    val pausedLine = if (pausedActive) debugState.currentLine else null
+    val pausedFrameId = if (pausedActive) debugState.currentFrameId else null
+
+    LaunchedEffect(pausedPath, pausedActive) {
+        val source = pausedPath ?: return@LaunchedEffect
+        val relative = withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { viewModel.relativePathOf(source) }.getOrNull()
+        } ?: return@LaunchedEffect
+        if (state.activeFile?.path != relative) viewModel.openFile(relative)
+    }
+
+    LaunchedEffect(pausedFrameId, pausedPath, pausedLine, state.activeFile?.path, editorRef) {
+        val source = pausedPath ?: return@LaunchedEffect
+        val line = pausedLine ?: return@LaunchedEffect
+        val editor = editorRef ?: return@LaunchedEffect
+        val activePath = state.activeFile?.let { viewModel.absolutePath(it.path) } ?: return@LaunchedEffect
+        if (!sameFilePath(source, activePath)) return@LaunchedEffect
+        val line0 = (line - 1).coerceAtLeast(0)
+        if (line0 >= editor.text.lineCount) return@LaunchedEffect
+        runCatching {
+            editor.setSelection(line0, 0)
+            editor.ensurePositionVisible(line0, 0)
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/zip"),
@@ -349,6 +378,9 @@ fun ProjectScreen(
                             },
                             modifier = Modifier.fillMaxSize(),
                             preferences = preferences,
+                            executionLine = pausedLine
+                                ?.takeIf { pausedPath?.let { p -> sameFilePath(p, viewModel.absolutePath(activeFile.path)) } == true }
+                                ?.let { (it - 1).coerceAtLeast(0) },
                             // 断点表存的是 1 基行号；Sora 的行是 0 基。
                             breakpoints = debugViewModel.breakpointLines(activeFile.path)
                                 .map { it - 1 }
@@ -1390,3 +1422,6 @@ private val BugReportIcon: ImageVector by lazy {
         fill = SolidColor(Color.Black),
     ).build()
 }
+
+private fun sameFilePath(a: String, b: String): Boolean =
+    java.io.File(a).normalize().absolutePath == java.io.File(b).normalize().absolutePath

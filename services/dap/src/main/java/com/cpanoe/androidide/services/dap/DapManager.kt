@@ -48,6 +48,10 @@ class DapManager(
     private val _frames = MutableStateFlow<List<DapStackFrame>>(emptyList())
     val frames: StateFlow<List<DapStackFrame>> = _frames.asStateFlow()
 
+    /** 当前选中的栈帧 id（默认是栈顶），给编辑器/调用栈高亮用。 */
+    private val _selectedFrameId = MutableStateFlow<Int?>(null)
+    val selectedFrameId: StateFlow<Int?> = _selectedFrameId.asStateFlow()
+
     private val _variables = MutableStateFlow<List<DapVariable>>(emptyList())
     val variables: StateFlow<List<DapVariable>> = _variables.asStateFlow()
 
@@ -91,6 +95,7 @@ class DapManager(
         _output.value = emptyList()
         _threads.value = emptyList()
         _frames.value = emptyList()
+        _selectedFrameId.value = null
         _variables.value = emptyList()
         activeThreadId = null
         activeFrameId = null
@@ -233,6 +238,8 @@ class DapManager(
     private suspend fun onProcessExit(name: String, exitCode: Int?) {
         if (_state.value !is DapState.Terminated && _state.value !is DapState.Failed) {
             _state.value = DapState.Terminated(exitCode)
+            _frames.value = emptyList()
+            _selectedFrameId.value = null
             appendLog("$name 进程已退出（exit=$exitCode）")
         }
     }
@@ -250,6 +257,8 @@ class DapManager(
             runCatching { sessionCloser?.invoke() }
             sessionCloser = null
             _state.value = DapState.Terminated(null)
+            _frames.value = emptyList()
+            _selectedFrameId.value = null
         }
     }
 
@@ -270,6 +279,7 @@ class DapManager(
 
     fun selectFrame(frameId: Int) {
         activeFrameId = frameId
+        _selectedFrameId.value = frameId
         scope.launch { loadVariables(frameId) }
     }
 
@@ -291,6 +301,7 @@ class DapManager(
         _frames.value = frames
         val first = frames.firstOrNull()?.id
         activeFrameId = first
+        _selectedFrameId.value = first
         if (first != null) loadVariables(first)
     }
 

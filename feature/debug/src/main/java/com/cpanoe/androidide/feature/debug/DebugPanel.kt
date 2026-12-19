@@ -100,13 +100,16 @@ fun DebugPanel(
             } else {
                 state.frames.forEach { frame ->
                     val location = frame.sourcePath?.substringAfterLast('/') ?: "?"
+                    val selected = frame.id == state.currentFrame?.id
                     Row(
                         Modifier.fillMaxWidth()
+                            .background(if (selected) IdeaColors.Selection.copy(alpha = 0.6f) else androidx.compose.ui.graphics.Color.Transparent)
                             .clickable { onSelectFrame(frame.id) }
                             .padding(horizontal = 10.dp, vertical = 3.dp),
                     ) {
                         Text(
-                            text = "${frame.name}  ($location:${frame.line + 1})",
+                            // DAP/JDWP 的行号都是 1 基，直接显示，不能再 +1。
+                            text = "${frame.name}  ($location:${frame.line})",
                             color = IdeaColors.Text,
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
@@ -213,7 +216,7 @@ private fun DebugToolbar(
     Column(modifier = Modifier.fillMaxWidth().background(IdeaColors.Panel)) {
         // 状态单独占一行：按钮多的时候挤在一行会把状态文字压成「调…」
         Text(
-            text = statusText(state.state),
+            text = statusWithLocation(state),
             color = statusColor(state.state),
             fontSize = 12.sp,
             fontFamily = FontFamily.Monospace,
@@ -364,6 +367,15 @@ private fun EvaluateRow(
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
         )
     }
+}
+
+private fun statusWithLocation(state: DebugViewModel.UiState): String {
+    val base = statusText(state.state)
+    if (state.state !is DapState.Paused) return base
+    val frame = state.currentFrame ?: return base
+    val file = frame.sourcePath?.substringAfterLast('/') ?: return base
+    // 行号 1 基，直接显示。
+    return "$base  ·  $file:${frame.line}"
 }
 
 private fun statusText(state: DapState): String = when (state) {
