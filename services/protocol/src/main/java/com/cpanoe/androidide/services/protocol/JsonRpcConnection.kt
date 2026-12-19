@@ -231,7 +231,20 @@ class JsonRpcConnection(
             type == "response" -> {
                 val deferred = pending.remove(responseId)
                 if (!message.optBoolean("success", true)) {
-                    onLog?.invoke("请求失败（${message.optString(commandKey, method)}）：${message.optString("message")}")
+                    // 多数适配器的错误说明在 body.error.format / variables 里，message 往往是空的。
+                    val error = message.optJSONObject("body")?.optJSONObject("error")
+                    val detail = buildString {
+                        append(message.optString("message"))
+                        val format = error?.optString("format").orEmpty()
+                        if (format.isNotBlank()) {
+                            if (isNotEmpty()) append(" | ")
+                            append(format)
+                        }
+                        error?.optJSONArray("variables")?.let { vars ->
+                            if (vars.length() > 0) append(" ").append(vars)
+                        }
+                    }.ifBlank { message.optJSONObject("body")?.toString().orEmpty() }
+                    onLog?.invoke("请求失败（${message.optString(commandKey, method)}）：$detail")
                     deferred?.complete(null)
                 } else {
                     deferred?.complete(message.opt(resultKey))

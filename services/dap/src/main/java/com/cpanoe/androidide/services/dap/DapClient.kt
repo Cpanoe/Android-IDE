@@ -127,13 +127,16 @@ class DapClient(
         } else {
             // lldb-dap 的 launch 请求要等 configurationDone 之后才会返回，
             // 所以这里并发发出 launch、紧接着下断点并 configurationDone，最后再收 launch 的结果。
+            var launched = false
             coroutineScope {
                 val launchResult = async { request("launch", launch, timeoutMs = 30_000L) }
                 applyBreakpoints(breakpoints, conditions)
                 configurationDone()
-                if (launchResult.await() == null) {
-                    onLog?.invoke("launch 没有响应")
-                }
+                launched = launchResult.await() != null
+            }
+            if (!launched) {
+                fail("launch 请求失败（详见上方日志）")
+                return false
             }
         }
         setState(DapState.Running("已开始调试"))

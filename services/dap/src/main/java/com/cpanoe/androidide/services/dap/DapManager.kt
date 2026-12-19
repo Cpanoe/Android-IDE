@@ -204,6 +204,9 @@ class DapManager(
             put("args", JSONArray(target.args))
             put("cwd", target.projectDir.absolutePath)
             put("stopOnEntry", false)
+            // Android 的 seccomp 不允许 personality(ADDR_NO_RANDOMIZE)，
+            // lldb-dap 默认 disableASLR=true 会在启动前调它，报 "personality set failed: Invalid argument"。
+            put("disableASLR", false)
             if (target.env.isNotEmpty()) {
                 put("env", JSONArray(target.env.map { "${it.key}=${it.value}" }))
             }

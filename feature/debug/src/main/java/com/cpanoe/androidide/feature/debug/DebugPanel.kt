@@ -384,6 +384,6 @@ private fun statusColor(state: DapState): androidx.compose.ui.graphics.Color = w
 
 private fun stateHint(state: DebugViewModel.UiState): String = when (val current = state.state) {
     is DapState.Failed -> current.message
-    is DapState.Stopped -> "点「开始调试」启动 debugpy 会话"
+    is DapState.Stopped -> "点「开始调试」启动调试会话"
     else -> "程序尚未在断点处暂停"
 }
