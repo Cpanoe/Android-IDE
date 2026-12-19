@@ -1,5 +1,7 @@
 package com.cpanoe.androidide.feature.code
 
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.view.KeyEvent
 import android.util.Log
@@ -79,6 +81,8 @@ fun CodeEditorPane(
     completionSource: ((line: Int, column: Int) -> List<LspCompletionItem>)? = null,
     onEditorReady: (CodeEditor?) -> Unit = {},
     preferences: EditorPreferences = EditorPreferences(),
+    /** 当前文件的断点行（0 基，与 Sora 的行号一致）；行号槽里画红点。 */
+    breakpoints: Set<Int> = emptySet(),
 ) {
     val context = LocalContext.current
     var editor by remember { mutableStateOf<CodeEditor?>(null) }
@@ -109,6 +113,7 @@ fun CodeEditorPane(
                     }
                     applyDiagnostics(view, diagnostics)
                     applyPreferences(view, preferences)
+                    if (view is BreakpointCodeEditor) view.breakpointLines = breakpoints
                 },
                 onRelease = { view ->
                     if (editor === view) editor = null
@@ -246,6 +251,47 @@ private fun SearchField(
     )
 }
 
+/**
+ * 带断点红点的 Sora 编辑器。
+ *
+ * Sora 0.23.6 没有「行号槽自定义绘制」的公开 API，所以这里在 onDraw 里自己画红点：
+ * 纵向位置用 Sora 的行坐标（[getRowTopOfText] 等，自动适配折行），
+ * 再减去滚动偏移 [getOffsetY] 得到屏幕坐标。滚动时 Sora 会自己重绘，红点跟着走。
+ */
+private class BreakpointCodeEditor(context: android.content.Context) : CodeEditor(context) {
+    /** 断点所在行，0 基。 */
+    var breakpointLines: Set<Int> = emptySet()
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
+
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFFF04C4C.toInt()
+        style = Paint.Style.FILL
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        if (breakpointLines.isEmpty()) return
+        val dp = getDpUnit()
+        val radius = 3.5f * dp
+        val cx = 7f * dp
+        val offset = getOffsetY().toFloat()
+        val lastLine = this.text.lineCount - 1
+        for (line in breakpointLines) {
+            if (line < 0 || line > lastLine) continue
+            val top = getRowTopOfText(line) - offset
+            val bottom = getRowBottomOfText(line) - offset
+            if (bottom < 0 || top > height) continue
+            val cy = top + getRowHeightOfText() / 2f
+            canvas.drawCircle(cx, cy, radius, dotPaint)
+        }
+    }
+}
+
 private fun createEditor(
     context: android.content.Context,
     filePath: String,
@@ -257,9 +303,11 @@ private fun createEditor(
 ): CodeEditor {
     TextMateSetup.ensureLoaded(context)
 
-    val editor = CodeEditor(context)
+    val editor = BreakpointCodeEditor(context)
     editor.setTypefaceText(Typeface.MONOSPACE)
     applyPreferences(editor, preferences)
+    // 行号左边留一点空间画断点红点，不与行号数字重叠。
+    editor.setLineNumberMarginLeft(10f * context.resources.displayMetrics.density)
     editor.colorScheme = runCatching {
         io.github.rosemoe.sora.langs.textmate.TextMateColorScheme.create(
             io.github.rosemoe.sora.langs.textmate.registry.ThemeRegistry.getInstance()

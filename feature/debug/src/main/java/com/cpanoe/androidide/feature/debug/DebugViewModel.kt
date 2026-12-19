@@ -119,6 +119,10 @@ class DebugViewModel(
     fun isBreakpointAt(relativePath: String, line: Int): Boolean =
         line in manager.breakpoints.linesOf(absolutePath(relativePath))
 
+    /** 当前文件里的所有断点行（1 基）。给编辑器画红点用，不暴露 BreakpointTable 类型。 */
+    fun breakpointLines(relativePath: String): Set<Int> =
+        manager.breakpoints.linesOf(absolutePath(relativePath))
+
     private var startingJob: Job? = null
 
     /**

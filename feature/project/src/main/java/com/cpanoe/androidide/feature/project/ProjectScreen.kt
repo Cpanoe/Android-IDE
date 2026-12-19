@@ -3,6 +3,7 @@ package com.cpanoe.androidide.feature.project
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,8 +20,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -34,7 +37,6 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -60,6 +62,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -183,8 +188,13 @@ fun ProjectScreen(
                     }
                 },
                 onToggleConsole = viewModel::toggleConsole,
-                findVisible = findVisible,
-                onToggleFind = { findVisible = !findVisible },
+                onToggleFind = {
+                    showMenu = false
+                    findVisible = !findVisible
+                },
+                breakpointHere = state.activeFile?.let {
+                    debugViewModel.isBreakpointAt(it.path, state.cursorLine + 1)
+                } == true,
                 showMenu = showMenu,
                 onMenuClick = { showMenu = !showMenu },
                 onDismissMenu = { showMenu = false },
@@ -340,6 +350,10 @@ fun ProjectScreen(
                             },
                             modifier = Modifier.fillMaxSize(),
                             preferences = preferences,
+                            // 断点表存的是 1 基行号；Sora 的行是 0 基。
+                            breakpoints = debugViewModel.breakpointLines(activeFile.path)
+                                .map { it - 1 }
+                                .toSet(),
                         )
                     }
                 }
@@ -839,8 +853,8 @@ private fun ProjectToolbar(
     onSave: () -> Unit,
     onRun: () -> Unit,
     onToggleConsole: () -> Unit,
-    findVisible: Boolean,
     onToggleFind: () -> Unit,
+    breakpointHere: Boolean,
     showMenu: Boolean,
     onMenuClick: () -> Unit,
     onDismissMenu: () -> Unit,
@@ -896,11 +910,24 @@ private fun ProjectToolbar(
                 tint = if (running) IdeaColors.TextDim else IdeaColors.Success,
             )
         }
-        IconButton(onClick = onToggleFind) {
+        // 断点按钮：点一下在当前行加/取消断点，编辑器行号旁边会出现红点。
+        IconButton(onClick = onToggleBreakpoint, modifier = Modifier.width(36.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(13.dp)
+                    .background(
+                        if (breakpointHere) BreakpointRed else Color.Transparent,
+                        CircleShape,
+                    )
+                    .border(1.5.dp, BreakpointRed, CircleShape),
+            )
+        }
+        // 调试按钮（原搜索按钮位置）：开关调试面板。
+        IconButton(onClick = onToggleDebug, modifier = Modifier.width(36.dp)) {
             Icon(
-                Icons.Default.Search,
-                contentDescription = "查找",
-                tint = if (findVisible) IdeaColors.Accent else IdeaColors.TextDim,
+                BugReportIcon,
+                contentDescription = "调试",
+                tint = if (debugVisible) IdeaColors.Accent else IdeaColors.TextDim,
             )
         }
         IconButton(onClick = onToggleConsole) {
@@ -922,6 +949,10 @@ private fun ProjectToolbar(
                 DropdownMenuItem(
                     text = { Text("运行配置…", color = IdeaColors.Text, fontSize = 13.sp) },
                     onClick = onOpenSettings,
+                )
+                DropdownMenuItem(
+                    text = { Text("查找 / 替换（当前文件）", color = IdeaColors.Text, fontSize = 13.sp) },
+                    onClick = onToggleFind,
                 )
                 DropdownMenuItem(
                     text = { Text("切换断点（当前行）", color = IdeaColors.Text, fontSize = 13.sp) },
@@ -1337,4 +1368,27 @@ private fun StatusBar(
             fontSize = 10.sp,
         )
     }
+}
+
+private val BreakpointRed = Color(0xFFF04C4C)
+
+/** Material "bug_report" 图标（material-icons-core 里没有，这里用 Path 自己建一个）。 */
+private val BugReportIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "BugReport",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = PathParser().parsePathString(
+            "M20,8h-2.81c-0.45,-0.78 -1.07,-1.45 -1.82,-1.96L17,4.41 15.59,3l-2.17,2.17" +
+                "C12.96,5.06 12.49,5 12,5c-0.49,0 -0.96,0.06 -1.41,0.17L8.41,3 7,4.41l1.62,1.63" +
+                "C7.88,6.55 7.26,7.22 6.81,8H4v2h2.09c-0.05,0.33 -0.09,0.66 -0.09,1v1H4v2h2v1" +
+                "c0,0.34 0.04,0.67 0.09,1H4v2h2.81c1.04,1.79 2.97,3 5.19,3s4.15,-1.21 5.19,-3H20v-2" +
+                "h-2.09c0.05,-0.33 0.09,-0.66 0.09,-1v-1h2v-2h-2v-1c0,-0.34 -0.04,-0.67 -0.09,-1H20V8z" +
+                "M14,16h-4v-2h4v2zM14,12h-4v-2h4v2z",
+        ).toNodes(),
+        fill = SolidColor(Color.Black),
+    ).build()
 }
