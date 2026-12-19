@@ -6,16 +6,24 @@ import androidx.lifecycle.viewModelScope
 import com.cpanoe.androidide.data.ProjectRepository
 import com.cpanoe.androidide.data.ToolchainPaths
 import com.cpanoe.androidide.data.model.Project
+import com.cpanoe.androidide.data.model.ProjectLanguage
+import com.cpanoe.androidide.feature.run.RunPlan
+import com.cpanoe.androidide.feature.run.ToolchainStatus
+import com.cpanoe.androidide.process.ProcessRunner
 import com.cpanoe.androidide.services.dap.BreakpointTable
 import com.cpanoe.androidide.services.dap.DapManager
 import com.cpanoe.androidide.services.dap.DapStackFrame
 import com.cpanoe.androidide.services.dap.DapState
 import com.cpanoe.androidide.services.dap.DapThread
 import com.cpanoe.androidide.services.dap.DapVariable
+import com.cpanoe.androidide.services.dap.DebugTarget
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
@@ -111,20 +119,80 @@ class DebugViewModel(
     fun isBreakpointAt(relativePath: String, line: Int): Boolean =
         line in manager.breakpoints.linesOf(absolutePath(relativePath))
 
-    /** 启动调试：Python 项目才有可用的 debugpy 流程。 */
+    private var startingJob: Job? = null
+
+    /**
+     * 启动调试：按语言先做「带调试信息的编译」（Python 不需要编译），
+     * 再把目标交给 [DapManager] 选择后端：
+     * Python → debugpy，Java → JDWP，C/C++ → lldb-dap。
+     */
     fun startDebug() {
         val loaded = project ?: return
-        if (loaded.language.id != "python") {
-            _ui.value = _ui.value.copy(
-                state = DapState.Failed("当前只有 Python 项目接入 debugpy；Java/C/C++ 的调试适配器还没构建。"),
-            )
-            return
+        if (startingJob?.isActive == true) return
+        startingJob = viewModelScope.launch {
+            _ui.value = _ui.value.copy(state = DapState.Starting("正在准备调试…"), evaluationResult = null)
+            val dir = repository.projectDir(projectId)
+            val status = withContext(Dispatchers.IO) { ToolchainStatus.detect(toolchainPaths) }
+            val plan = withContext(Dispatchers.IO) {
+                RunPlan.debugPlan(loaded, dir, toolchainPaths, status)
+            }
+            plan.error?.let { error ->
+                _ui.value = _ui.value.copy(state = DapState.Failed(error))
+                return@launch
+            }
+            val runner = ProcessRunner()
+            for (command in plan.compile) {
+                _ui.value = _ui.value.copy(state = DapState.Starting("正在编译（${command.label}）…"))
+                val result = runner.run(command.spec)
+                if (!result.isSuccess) {
+                    val message = buildString {
+                        append("编译失败（").append(command.label).append("）")
+                        if (result.timedOut) append("：编译超时")
+                        val output = listOf(result.stdout, result.stderr)
+                            .filter { it.isNotBlank() }
+                            .joinToString("\n")
+                            .trim()
+                        if (output.isNotEmpty()) append("：\n").append(output)
+                    }
+                    _ui.value = _ui.value.copy(state = DapState.Failed(message))
+                    return@launch
+                }
+            }
+            val target = when (loaded.language) {
+                ProjectLanguage.JAVA -> DebugTarget.Java(
+                    javaPath = File(toolchainPaths.javaHomeDir, "bin/java").absolutePath,
+                    jvmFlags = plan.jvmFlags,
+                    classpath = plan.javaClasspath.orEmpty(),
+                    mainClass = plan.javaMainClass.orEmpty(),
+                    args = plan.args,
+                    projectDir = dir,
+                )
+                ProjectLanguage.C, ProjectLanguage.CPP -> {
+                    val lldbDap = File(toolchainPaths.binDir, "lldb-dap")
+                    if (!lldbDap.canExecute()) {
+                        _ui.value = _ui.value.copy(
+                            state = DapState.Failed(
+                                "工具链未就绪：缺少 lldb-dap（C/C++ 调试需要它）。\n" +
+                                    "当前 prefix/bin 下没有可执行的 lldb-dap，请重新安装 Clang/LLDB 工具链。",
+                            ),
+                        )
+                        return@launch
+                    }
+                    DebugTarget.Native(
+                        lldbDapPath = lldbDap.absolutePath,
+                        program = plan.program.orEmpty(),
+                        args = plan.args,
+                        projectDir = dir,
+                    )
+                }
+                ProjectLanguage.PYTHON -> DebugTarget.Python(
+                    scriptPath = plan.entry.orEmpty(),
+                    projectDir = dir,
+                    args = plan.args,
+                )
+            }
+            manager.start(target)
         }
-        val entry = loaded.entryFile?.takeIf { it.isNotBlank() }
-            ?: repository.listEntries(projectId).firstOrNull { it.path.endsWith(".py") }?.path
-            ?: "main.py"
-        val script = File(repository.projectDir(projectId), entry).absolutePath
-        manager.start(script, repository.projectDir(projectId))
     }
 
     fun stopDebug() = manager.stop()

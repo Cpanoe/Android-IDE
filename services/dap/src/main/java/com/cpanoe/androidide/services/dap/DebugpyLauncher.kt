@@ -37,7 +37,12 @@ class DebugpyLauncher(
         }
     }
 
-    fun start(scriptPath: String, projectDir: File, env: Map<String, String>): Result<Session> {
+    fun start(
+        scriptPath: String,
+        projectDir: File,
+        args: List<String> = emptyList(),
+        env: Map<String, String> = emptyMap(),
+    ): Result<Session> {
         val python = File(paths.prefix, "bin/python3")
         if (!python.canExecute()) {
             return Result.failure(IllegalStateException("缺少 python3：${python.absolutePath} 不存在或不可执行。"))
@@ -49,7 +54,7 @@ class DebugpyLauncher(
             "--listen", "127.0.0.1:$port",
             "--wait-for-client",
             scriptPath,
-        )
+        ) + args
         val process = ProcessStreams(ProcessRunner.Spec(command = command, env = paths.buildEnvironment(env), workDir = projectDir))
         return try {
             process.start()

@@ -30,7 +30,9 @@ kotlin {
 
 dependencies {
     implementation(project(":core:data"))
+    implementation(project(":core:process"))
     implementation(project(":core:ui"))
+    implementation(project(":feature:run"))
     implementation(project(":services:dap"))
 
     implementation(libs.androidx.core.ktx)

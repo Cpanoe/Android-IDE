@@ -3,6 +3,8 @@ package com.cpanoe.androidide.services.dap
 import android.util.Log
 import com.cpanoe.androidide.services.protocol.JsonRpcConnection
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -18,12 +20,12 @@ import java.io.OutputStream
  */
 class DapClient(
     initialState: DapState = DapState.Stopped,
-) {
-    var onState: ((DapState) -> Unit)? = null
-    var onOutput: ((category: String, text: String) -> Unit)? = null
+) : DebugBackend {
+    override var onState: ((DapState) -> Unit)? = null
+    override var onOutput: ((category: String, text: String) -> Unit)? = null
     var onStopped: ((reason: String, threadId: Int?) -> Unit)? = null
     var onContinued: ((threadId: Int?) -> Unit)? = null
-    var onLog: ((String) -> Unit)? = null
+    override var onLog: ((String) -> Unit)? = null
 
     private var connection: JsonRpcConnection? = null
     private var state: DapState = initialState
@@ -92,11 +94,13 @@ class DapClient(
         clientName: String,
         breakpoints: Map<String, Set<Int>>,
         conditions: Map<String, Map<Int, String>> = emptyMap(),
+        adapterId: String = "debugpy",
+        launch: JSONObject? = null,
     ): Boolean {
         val args = JSONObject().apply {
             put("clientID", "android-ide")
             put("clientName", clientName)
-            put("adapterID", "debugpy")
+            put("adapterID", adapterId)
             put("pathFormat", "path")
             put("linesStartAt1", true)
             put("columnsStartAt1", true)
@@ -108,24 +112,37 @@ class DapClient(
         val capabilities = result.optJSONObject("capabilities")
         onLog?.invoke("调试适配器能力：${capabilities?.keys()?.asSequence()?.joinToString(",") ?: "未知"}")
         withTimeoutOrNull(5_000L) { initialized.await() }
-        // debugpy 的 attach：给出 connect 段（本地 socket 已连上，端口无关紧要）
-        val attachArgs = JSONObject().apply {
-            put("connect", JSONObject())
-            put("justMyCode", false)
+        if (launch == null) {
+            // debugpy 的 attach：给出 connect 段（本地 socket 已连上，端口无关紧要）
+            val attachArgs = JSONObject().apply {
+                put("connect", JSONObject())
+                put("justMyCode", false)
+            }
+            val attached = request("attach", attachArgs, timeoutMs = 20_000L)
+            if (attached == null) {
+                onLog?.invoke("attach 没有响应，仍继续尝试配置断点")
+            }
+            applyBreakpoints(breakpoints, conditions)
+            configurationDone()
+        } else {
+            // lldb-dap 的 launch 请求要等 configurationDone 之后才会返回，
+            // 所以这里并发发出 launch、紧接着下断点并 configurationDone，最后再收 launch 的结果。
+            coroutineScope {
+                val launchResult = async { request("launch", launch, timeoutMs = 30_000L) }
+                applyBreakpoints(breakpoints, conditions)
+                configurationDone()
+                if (launchResult.await() == null) {
+                    onLog?.invoke("launch 没有响应")
+                }
+            }
         }
-        val attached = request("attach", attachArgs, timeoutMs = 20_000L)
-        if (attached == null) {
-            onLog?.invoke("attach 没有响应，仍继续尝试配置断点")
-        }
-        applyBreakpoints(breakpoints, conditions)
-        configurationDone()
         setState(DapState.Running("已开始调试"))
         return true
     }
 
-    suspend fun applyBreakpoints(
+    override suspend fun applyBreakpoints(
         breakpoints: Map<String, Set<Int>>,
-        conditions: Map<String, Map<Int, String>> = emptyMap(),
+        conditions: Map<String, Map<Int, String>>,
     ) {
         breakpoints.forEach { (path, lines) ->
             val args = JSONObject().apply {
@@ -161,7 +178,7 @@ class DapClient(
         request("configurationDone", JSONObject(), 10_000L)
     }
 
-    suspend fun threads(): List<DapThread> {
+    override suspend fun threads(): List<DapThread> {
         val response = request("threads", JSONObject(), 10_000L) ?: return emptyList()
         val array = response.optJSONArray("threads") ?: return emptyList()
         return buildList {
@@ -172,7 +189,7 @@ class DapClient(
         }
     }
 
-    suspend fun stackTrace(threadId: Int): List<DapStackFrame> {
+    override suspend fun stackTrace(threadId: Int): List<DapStackFrame> {
         val args = JSONObject().put("threadId", threadId).put("startFrame", 0).put("levels", 50)
         val response = request("stackTrace", args, 10_000L) ?: return emptyList()
         val array = response.optJSONArray("stackFrames") ?: return emptyList()
@@ -228,7 +245,7 @@ class DapClient(
         }
     }
 
-    suspend fun evaluate(expression: String, frameId: Int?): String? {
+    override suspend fun evaluate(expression: String, frameId: Int?): String? {
         val args = JSONObject().apply {
             put("expression", expression)
             put("context", "repl")
@@ -238,15 +255,24 @@ class DapClient(
         return response.optString("result").ifBlank { null }
     }
 
-    suspend fun continueExecution(threadId: Int?) = runCommand("continue", threadId)
+    override suspend fun locals(frameId: Int): List<DapVariable> {
+        val scopes = scopes(frameId)
+        val collected = mutableListOf<DapVariable>()
+        scopes.filterNot { it.expensive }.forEach { scope ->
+            collected += variables(scope.variablesReference)
+        }
+        return collected
+    }
 
-    suspend fun pause(threadId: Int?) = runCommand("pause", threadId)
+    override suspend fun continueExecution(threadId: Int?) = runCommand("continue", threadId)
 
-    suspend fun stepOver(threadId: Int?) = runCommand("next", threadId)
+    override suspend fun pause(threadId: Int?) = runCommand("pause", threadId)
 
-    suspend fun stepInto(threadId: Int?) = runCommand("stepIn", threadId)
+    override suspend fun stepOver(threadId: Int?) = runCommand("next", threadId)
 
-    suspend fun stepOut(threadId: Int?) = runCommand("stepOut", threadId)
+    override suspend fun stepInto(threadId: Int?) = runCommand("stepIn", threadId)
+
+    override suspend fun stepOut(threadId: Int?) = runCommand("stepOut", threadId)
 
     private suspend fun runCommand(command: String, threadId: Int?) {
         val args = JSONObject()
@@ -254,7 +280,7 @@ class DapClient(
         request(command, args, 10_000L)
     }
 
-    suspend fun disconnect(terminate: Boolean = true) {
+    override suspend fun disconnect(terminate: Boolean) {
         request("disconnect", JSONObject().put("terminateDebuggee", terminate), 5_000L)
         close()
         setState(DapState.Terminated(null))

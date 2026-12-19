@@ -366,4 +366,75 @@ class RunPlanTest {
     fun systemLibDirFallsBackWhenNothingExists() {
         assertEquals(RunPlan.SYSTEM_LIB_DIR, RunPlan.systemLibDir(exists = { false }))
     }
+
+    // ------------------------------------------------------------------
+    // debugPlan：调试前编译命令与启动信息
+    // ------------------------------------------------------------------
+
+    @Test
+    fun `Java 调试编译带 -g 且返回主类与类路径`() {
+        val root = writeProjectFile("Main.java", "public class Main {}\n")
+        val paths = paths()
+        val plan = RunPlan.debugPlan(
+            project(ProjectLanguage.JAVA, runArgs = "--foo bar"),
+            root,
+            paths,
+            ToolchainStatus(javac = true, java = true),
+        )
+
+        assertNull(plan.error)
+        assertEquals(1, plan.compile.size)
+        val command = plan.compile.single().spec.command
+        assertEquals(File(paths.javaHomeDir, "bin/javac").absolutePath, command[0])
+        assertTrue(command.contains("-g"))
+        assertEquals("Main", plan.javaMainClass)
+        assertEquals(File(root, "build/classes").absolutePath, plan.javaClasspath)
+        assertEquals(listOf("--foo", "bar"), plan.args)
+    }
+
+    @Test
+    fun `C 调试编译带 -g 与 -O0`() {
+        val root = writeProjectFile("main.c", "int main(){return 0;}\n")
+        val paths = paths()
+        val plan = RunPlan.debugPlan(
+            project(ProjectLanguage.C, runArgs = "a b"),
+            root,
+            paths,
+            ToolchainStatus(clang = true),
+        )
+
+        assertNull(plan.error)
+        val command = plan.compile.single().spec.command
+        assertTrue(command.contains("-g"))
+        assertTrue(command.contains("-O0"))
+        assertEquals(File(root, "build/app").absolutePath, plan.program)
+        assertEquals(listOf("a", "b"), plan.args)
+    }
+
+    @Test
+    fun `Python 调试不需要编译`() {
+        val root = writeProjectFile("tool.py", "print(1)\n")
+        val paths = paths()
+        val plan = RunPlan.debugPlan(
+            project(ProjectLanguage.PYTHON, runArgs = "--x 1"),
+            root,
+            paths,
+            ToolchainStatus(python = true),
+        )
+
+        assertNull(plan.error)
+        assertTrue(plan.compile.isEmpty())
+        assertEquals(File(root, "tool.py").absolutePath, plan.entry)
+        assertEquals(listOf("--x", "1"), plan.args)
+    }
+
+    @Test
+    fun `调试缺工具链时报错`() {
+        val root = writeProjectFile("main.cpp", "int main(){return 0;}\n")
+        val paths = paths()
+        val plan = RunPlan.debugPlan(project(ProjectLanguage.CPP), root, paths, ToolchainStatus())
+        assertNotNull(plan.error)
+        assertTrue(plan.error!!.contains("工具链未就绪"))
+        assertTrue(plan.compile.isEmpty())
+    }
 }

@@ -46,6 +46,119 @@ object RunPlan {
         }
     }
 
+    // ---------------------------------------------------------------------
+    // 调试用：生成带调试信息的编译命令 + 启动调试所需的信息
+    // ---------------------------------------------------------------------
+
+    /** 一次调试启动所需的东西：编译命令（不含运行）+ 拉起调试器所需参数。 */
+    data class DebugPlan(
+        val compile: List<Command> = emptyList(),
+        val error: String? = null,
+        val javaMainClass: String? = null,
+        val javaClasspath: String? = null,
+        val jvmFlags: List<String> = emptyList(),
+        val program: String? = null,
+        val entry: String? = null,
+        val args: List<String> = emptyList(),
+    )
+
+    fun debugPlan(
+        project: Project,
+        projectDir: File,
+        paths: ToolchainPaths,
+        status: ToolchainStatus,
+    ): DebugPlan {
+        val env = paths.buildEnvironment()
+        val buildDir = File(projectDir, BUILD_DIR)
+        if (!buildDir.exists() && !buildDir.mkdirs()) {
+            return DebugPlan(error = "无法创建构建目录：${buildDir.absolutePath}")
+        }
+        return when (project.language) {
+            ProjectLanguage.JAVA -> javaDebugPlan(project, projectDir, buildDir, paths, status, env)
+            ProjectLanguage.C -> cDebugPlan(project, projectDir, buildDir, paths, status, env, cpp = false)
+            ProjectLanguage.CPP -> cDebugPlan(project, projectDir, buildDir, paths, status, env, cpp = true)
+            ProjectLanguage.PYTHON -> pythonDebugPlan(project, projectDir)
+        }
+    }
+
+    private fun javaDebugPlan(
+        project: Project,
+        projectDir: File,
+        buildDir: File,
+        paths: ToolchainPaths,
+        status: ToolchainStatus,
+        env: Map<String, String>,
+    ): DebugPlan {
+        if (!status.javaReady) return DebugPlan(error = missing("JDK（javac / java）", paths))
+        val sources = collectSources(projectDir, setOf("java"))
+        if (sources.isEmpty()) return DebugPlan(error = "项目里没有 .java 文件")
+        val javac = File(paths.javaHomeDir, "bin/javac").absolutePath
+        val classesDir = File(buildDir, "classes")
+        classesDir.mkdirs()
+        val compile = ProcessRunner.Spec(
+            command = listOf(javac, "-g", "-encoding", "UTF-8", "-d", classesDir.absolutePath) +
+                sources.map { it.absolutePath },
+            env = env,
+            workDir = projectDir,
+        )
+        return DebugPlan(
+            compile = listOf(Command("编译 ${sources.size} 个 Java 文件（带调试信息）", compile)),
+            javaMainClass = entryName(project, projectDir),
+            javaClasspath = classesDir.absolutePath,
+            jvmFlags = androidJvmFlags(paths),
+            args = runArgs(project),
+        )
+    }
+
+    private fun cDebugPlan(
+        project: Project,
+        projectDir: File,
+        buildDir: File,
+        paths: ToolchainPaths,
+        status: ToolchainStatus,
+        env: Map<String, String>,
+        cpp: Boolean,
+    ): DebugPlan {
+        val ready = if (cpp) status.cppReady else status.cReady
+        if (!ready) return DebugPlan(error = missing(if (cpp) "clang++" else "clang", paths))
+        val extensions = if (cpp) setOf("cpp", "cc", "cxx") else setOf("c")
+        val sources = collectSources(projectDir, extensions)
+        if (sources.isEmpty()) {
+            return DebugPlan(
+                error = "项目里没有 " + extensions.joinToString("/") { ".$it" } + " 文件",
+            )
+        }
+        val compiler = File(paths.binDir, if (cpp) "clang++" else "clang").absolutePath
+        val binary = File(buildDir, "app").absolutePath
+        val flags = mutableListOf(compiler, "-g", "-O0", "-Wall")
+        if (cpp) flags += listOf("-std=c++17", "-stdlib=libc++")
+        val linkFlags = buildList {
+            add("-L" + systemLibDir())
+            add("-L" + paths.libDir.absolutePath)
+            add("-lm")
+        }
+        val compile = ProcessRunner.Spec(
+            command = flags + sources.map { it.absolutePath } + listOf("-o", binary) + linkFlags,
+            env = env,
+            workDir = projectDir,
+        )
+        return DebugPlan(
+            compile = listOf(Command("编译 ${sources.size} 个源文件（带调试信息）", compile)),
+            program = binary,
+            args = runArgs(project),
+        )
+    }
+
+    private fun pythonDebugPlan(project: Project, projectDir: File): DebugPlan {
+        val entry = File(projectDir, project.entryFile ?: project.language.sourceFileName)
+        if (entry.exists()) {
+            return DebugPlan(entry = entry.absolutePath, args = runArgs(project))
+        }
+        val candidates = collectSources(projectDir, setOf("py"))
+        if (candidates.isEmpty()) return DebugPlan(error = "项目里没有 .py 文件")
+        return DebugPlan(entry = candidates.first().absolutePath, args = runArgs(project))
+    }
+
     private fun javaPlan(
         project: Project,
         projectDir: File,
