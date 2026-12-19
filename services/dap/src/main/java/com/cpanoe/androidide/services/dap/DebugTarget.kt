@@ -24,6 +24,8 @@ sealed interface DebugTarget {
         val mainClass: String,
         val args: List<String>,
         val projectDir: File,
+        /** 非空时不去启动 JVM，而是直接附加到已监听在该端口的 JDWP 服务（本机回环）。 */
+        val attachPort: Int? = null,
     ) : DebugTarget
 
     data class Native(

@@ -149,6 +149,32 @@ class DebugViewModel(
         startingJob = viewModelScope.launch {
             _ui.value = _ui.value.copy(state = DapState.Starting("正在准备调试…"), evaluationResult = null)
             val dir = repository.projectDir(projectId)
+            // 可选：项目根目录放 .jdwp-attach（内容为端口号）时，不编译也不启本地 JVM，
+            // 直接附加到该本机端口上已在监听的 JDWP 服务（配合电脑端 adb reverse 验证调试器）。
+            val attachPort = if (loaded.language == ProjectLanguage.JAVA) {
+                withContext(Dispatchers.IO) {
+                    File(dir, ".jdwp-attach").takeIf { it.isFile }
+                        ?.readText()?.trim()?.toIntOrNull()
+                        ?.takeIf { it in 1..65535 }
+                }
+            } else {
+                null
+            }
+            if (attachPort != null) {
+                _ui.value = _ui.value.copy(state = DapState.Starting("正在附加到 JVM（JDWP 端口 $attachPort）…"))
+                manager.start(
+                    DebugTarget.Java(
+                        javaPath = "",
+                        jvmFlags = emptyList(),
+                        classpath = "",
+                        mainClass = "attach",
+                        args = emptyList(),
+                        projectDir = dir,
+                        attachPort = attachPort,
+                    ),
+                )
+                return@launch
+            }
             val status = withContext(Dispatchers.IO) { ToolchainStatus.detect(toolchainPaths) }
             val plan = withContext(Dispatchers.IO) {
                 RunPlan.debugPlan(loaded, dir, toolchainPaths, status)

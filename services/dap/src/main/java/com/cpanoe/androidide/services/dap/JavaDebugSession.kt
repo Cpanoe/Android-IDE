@@ -26,6 +26,8 @@ import java.io.File
 class JavaDebugSession(
     private val session: JavaDebugLauncher.Session,
     private val projectDir: File,
+    /** 附加模式：JVM 不是我们启动的，断开时不要发 exitVm 把外部进程杀掉。 */
+    private val attach: Boolean = false,
 ) : DebugBackend {
 
     private val connection = JdwpConnection(session.input, session.output, name = "jdwp")
@@ -384,7 +386,7 @@ class JavaDebugSession(
     override suspend fun disconnect(terminate: Boolean) {
         if (closed) return
         closed = true
-        runCatching { if (started) client.exitVm(0) }
+        runCatching { if (started && !attach) client.exitVm(0) }
         runCatching { if (started) client.clearAllBreakpoints() }
         runCatching { connection.close() }
         if (terminate) runCatching { session.close() }

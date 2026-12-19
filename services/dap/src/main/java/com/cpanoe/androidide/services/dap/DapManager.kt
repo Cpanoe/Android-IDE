@@ -1,6 +1,7 @@
 package com.cpanoe.androidide.services.dap
 
 import com.cpanoe.androidide.data.ToolchainPaths
+import com.cpanoe.androidide.process.ProcessRunner
 import com.cpanoe.androidide.process.ProcessStreams
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -9,8 +10,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.InetSocketAddress
+import java.net.Socket
 
 /**
  * 调试会话的管理者：负责任务生命周期、状态广播、以及「暂停后拉线程/栈/变量」。
@@ -158,6 +162,10 @@ class DapManager(
     }
 
     private suspend fun startJava(target: DebugTarget.Java) {
+        if (target.attachPort != null) {
+            startJavaAttach(target)
+            return
+        }
         val started = javaLauncher.start(
             javaPath = target.javaPath,
             jvmFlags = target.jvmFlags,
@@ -182,6 +190,46 @@ class DapManager(
             jdwp.resume()
         } catch (e: Exception) {
             val message = "连接 JDWP 失败：${e.message ?: "未知错误"}"
+            runCatching { jdwp.disconnect(terminate = true) }
+            sessionCloser?.invoke()
+            sessionCloser = null
+            fail(message)
+        }
+    }
+
+    /**
+     * 附加到已在监听的本机 JDWP 端口（不启动本地 JVM）。
+     * 主要用于在电脑上验证调试器本身：由电脑端启动目标 JVM，再用 `adb reverse` 把端口映射进设备。
+     */
+    private suspend fun startJavaAttach(target: DebugTarget.Java) {
+        val port = target.attachPort ?: return
+        val socket = try {
+            withContext(Dispatchers.IO) {
+                Socket().apply { connect(InetSocketAddress("127.0.0.1", port), 10_000) }
+            }
+        } catch (e: Exception) {
+            fail("连接 JDWP 端口 $port 失败：${e.message}")
+            return
+        }
+        appendLog("已附加到 JDWP 端口 $port")
+        val placeholder = ProcessStreams(
+            ProcessRunner.Spec(command = listOf("/system/bin/true"), workDir = target.projectDir),
+        )
+        val session = JavaDebugLauncher.Session(
+            process = placeholder,
+            socket = socket,
+            port = port,
+            mainClass = target.mainClass.ifBlank { "attach" },
+        )
+        sessionCloser = { session.close() }
+        val jdwp = JavaDebugSession(session, target.projectDir, attach = true)
+        wire(jdwp)
+        try {
+            jdwp.start()
+            jdwp.applyBreakpoints(breakpoints.lines, breakpoints.conditions)
+            jdwp.resume()
+        } catch (e: Exception) {
+            val message = "附加 JDWP 失败：${e.message ?: "未知错误"}"
             runCatching { jdwp.disconnect(terminate = true) }
             sessionCloser?.invoke()
             sessionCloser = null
