@@ -158,16 +158,16 @@ internal class JdwpClient(private val connection: JdwpConnection) {
             writeId(methodId, sizes.methodId)
         }
         val reader = Jdwp.Reader(connection.request(Jdwp.CS_METHOD, Jdwp.M_VARIABLE_TABLE, writer.toByteArray()))
+        reader.readInt() // argCnt
+        // 第二个 int 就是局部变量条目数（JDWP 规范里的 slots，不是「行数」）
         val count = reader.readInt()
-        return buildList {
-            repeat(count) {
-                val codeIndex = reader.readLong()
-                val name = reader.readString()
-                val signature = reader.readString()
-                val length = reader.readInt()
-                val slot = reader.readInt()
-                add(JdwpLocalVar(name, signature, slot, codeIndex, length))
-            }
+        return List(count) {
+            val codeIndex = reader.readLong()
+            val name = reader.readString()
+            val signature = reader.readString()
+            val length = reader.readInt()
+            val slot = reader.readInt()
+            JdwpLocalVar(name, signature, slot, codeIndex, length)
         }
     }
 
@@ -215,12 +215,15 @@ internal class JdwpClient(private val connection: JdwpConnection) {
         return reader.readString()
     }
 
-    suspend fun frameValues(threadId: Long, frameId: Long, slots: List<Int>): List<JdwpValue> {
+    suspend fun frameValues(threadId: Long, frameId: Long, slots: List<JdwpSlot>): List<JdwpValue> {
         val writer = Jdwp.Writer().apply {
             writeId(threadId, sizes.objectId)
             writeId(frameId, sizes.frameId)
             writeInt(slots.size)
-            slots.forEach { writeInt(it) }
+            slots.forEach {
+                writeInt(it.slot)
+                writeByte(it.sigByte)
+            }
         }
         val reader = Jdwp.Reader(connection.request(Jdwp.CS_STACK_FRAME, Jdwp.SF_GET_VALUES, writer.toByteArray()))
         val count = reader.readInt()
@@ -296,8 +299,8 @@ internal class JdwpClient(private val connection: JdwpConnection) {
         val writer = Jdwp.Writer().apply {
             writeByte(Jdwp.EK_SINGLE_STEP)
             writeByte(suspendPolicy)
-            writeInt(1) // 一个修饰符 ThreadOnly
-            writeByte(Jdwp.MOD_THREAD_ONLY)
+            writeInt(1) // 一个修饰符 Step
+            writeByte(Jdwp.MOD_STEP)
             writeId(threadId, sizes.objectId)
             writeInt(size)
             writeInt(depth)
@@ -343,6 +346,11 @@ internal class JdwpClient(private val connection: JdwpConnection) {
                         add(JdwpEvent(kind, requestId, threadId, refTypeId = refTypeId, signature = signature))
                     }
                     Jdwp.EK_THREAD_START, Jdwp.EK_THREAD_DEATH -> {
+                        val requestId = reader.readInt()
+                        val threadId = reader.readId(sizes.objectId)
+                        add(JdwpEvent(kind, requestId, threadId))
+                    }
+                    Jdwp.EK_VM_START -> {
                         val requestId = reader.readInt()
                         val threadId = reader.readId(sizes.objectId)
                         add(JdwpEvent(kind, requestId, threadId))

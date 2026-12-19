@@ -177,10 +177,10 @@ class DapManager(
             jdwp.resume()
         } catch (e: Exception) {
             val message = "连接 JDWP 失败：${e.message ?: "未知错误"}"
-            fail(message)
             runCatching { jdwp.disconnect(terminate = true) }
             sessionCloser?.invoke()
             sessionCloser = null
+            fail(message)
         }
     }
 

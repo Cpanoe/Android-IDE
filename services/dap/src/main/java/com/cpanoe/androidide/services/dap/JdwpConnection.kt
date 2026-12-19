@@ -96,21 +96,21 @@ internal class JdwpConnection(
                 if (length < 11) throw IllegalStateException("JDWP 包长度非法：$length")
                 val id = dataIn.readInt()
                 val flags = dataIn.readUnsignedByte()
+                val header0 = dataIn.readUnsignedByte()
+                val header1 = dataIn.readUnsignedByte()
                 val data = ByteArray(length - 11)
                 dataIn.readFully(data)
                 if (flags and 0x80 != 0) {
-                    // 响应包：errorCode(2) + data
-                    val errorCode = ((data[0].toInt() and 0xFF) shl 8) or (data[1].toInt() and 0xFF)
-                    val body = data.copyOfRange(2, data.size)
+                    // 响应包：errorCode(2) + data，errorCode 已在 header0/header1 读出
+                    val errorCode = (header0 shl 8) or header1
                     val deferred = pending.remove(id)
                     if (deferred != null) {
-                        if (errorCode == 0) deferred.complete(body)
+                        if (errorCode == 0) deferred.complete(data)
                         else deferred.completeExceptionally(JdwpException(errorCode))
                     }
-                } else if (data[0].toInt() == Jdwp.CS_EVENT) {
+                } else if (header0 == Jdwp.CS_EVENT) {
                     // 事件包：commandSet(1) + command(1) + payload
-                    val payload = data.copyOfRange(2, data.size)
-                    onEvent?.invoke(payload)
+                    onEvent?.invoke(data)
                 }
             }
         } catch (error: Exception) {

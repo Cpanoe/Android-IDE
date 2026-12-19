@@ -85,6 +85,7 @@ internal object Jdwp {
     const val EK_THREAD_START = 6
     const val EK_THREAD_DEATH = 7
     const val EK_CLASS_PREPARE = 8
+    const val EK_VM_START = 90
     const val EK_VM_DEATH = 99
 
     // 暂停策略
@@ -100,6 +101,7 @@ internal object Jdwp {
     const val MOD_CLASS_ONLY = 4
     const val MOD_CLASS_MATCH = 5
     const val MOD_LOCATION_ONLY = 7
+    const val MOD_STEP = 10
 
     // 单步
     const val STEP_SIZE_LINE = 1
@@ -249,5 +251,12 @@ internal data class JdwpLocalVar(
     val codeIndex: Long = 0L,
     val length: Int = Int.MAX_VALUE,
 )
+
+/**
+ * StackFrame.GetValues 请求里的一个槽位：
+ * slot 是局部变量表里的槽位号，sigByte 是变量签名首字符（JDWP Tag，如 'I'、'L'、'['）。
+ * 协议要求每个槽位都带上这个签名字节，只发 slot 号 JVM 会回 INVALID_TAG(500)。
+ */
+internal data class JdwpSlot(val slot: Int, val sigByte: Int)
 
 internal data class JdwpFrame(val frameId: Long, val location: JdwpLocation)

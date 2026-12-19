@@ -221,7 +221,6 @@ fun ProjectScreen(
                         scope.launch { snackbarHostState.showSnackbar("先在左侧打开一个文件") }
                     } else {
                         debugViewModel.toggleBreakpoint(active.path, state.cursorLine + 1)
-                        debugVisible = true
                         val nowSet = debugViewModel.isBreakpointAt(active.path, state.cursorLine + 1)
                         scope.launch {
                             snackbarHostState.showSnackbar(
@@ -553,7 +552,6 @@ fun ProjectScreen(
                 onConfirm = { condition ->
                     conditionVisible = false
                     debugViewModel.setCondition(active.path, conditionLine, condition)
-                    debugVisible = true
                 },
             )
         }

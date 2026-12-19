@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -72,22 +73,21 @@ class JavaDebugSession(
 
     private var classPrepareRequest = 0
     private var stepRequest = 0
+    private val events = Channel<ByteArray>(Channel.UNLIMITED)
 
     /** 握手 + 读取 ID 宽度 + 注册「类准备」事件；必须在 [resume] 之前调用。 */
     suspend fun start() = withContext(Dispatchers.IO) {
-        connection.onEvent = { bytes -> scope.launch { handleEvent(bytes) } }
+        connection.onEvent = { bytes -> events.trySend(bytes) }
         connection.onClosed = { reason ->
             if (!closed) onLog?.invoke("JDWP 连接关闭：${reason ?: "正常"}")
         }
         connection.onLog = { line -> onLog?.invoke(line) }
+        scope.launch {
+            for (bytes in events) handleEvent(bytes)
+        }
         connection.handshake()
         connection.start()
         client.readIdSizes()
-        classPrepareRequest = client.setEventRequest(
-            Jdwp.EK_CLASS_PREPARE,
-            Jdwp.SUSPEND_NONE,
-            emptyList(),
-        )
         started = true
         onState?.invoke(DapState.Running("已连接 JVM（${session.mainClass}）"))
     }
@@ -113,6 +113,24 @@ class JavaDebugSession(
         if (!started || closed) return@withLock
         runCatching { client.clearAllBreakpoints() }
             .onFailure { onLog?.invoke("清除旧断点失败：${it.message}") }
+        if (classPrepareRequest != 0) {
+            runCatching { client.clearEventRequest(Jdwp.EK_CLASS_PREPARE, classPrepareRequest) }
+            classPrepareRequest = 0
+        }
+        // 只监听设置了断点的类：类加载时挂起整个 VM，把断点装好再恢复，
+        // 否则类刚加载就会执行到断点行而错过（ClassPrepare 用 SUSPEND_ALL）。
+        val patterns = wanted.keys.mapNotNull { path ->
+            signatureForSource(path)?.let { signatureToClassName(it) }
+        }.distinct()
+        if (patterns.isNotEmpty()) {
+            runCatching {
+                classPrepareRequest = client.setEventRequest(
+                    Jdwp.EK_CLASS_PREPARE,
+                    Jdwp.SUSPEND_ALL,
+                    patterns.map { EventModifier.ClassMatch(it) },
+                )
+            }.onFailure { onLog?.invoke("注册类加载事件失败：${it.message}") }
+        }
         for ((path, _) in wanted) {
             val signature = signatureForSource(path) ?: continue
             val classes = runCatching { client.classesBySignature(signature) }
@@ -123,6 +141,11 @@ class JavaDebugSession(
                     .onFailure { onLog?.invoke("安装断点失败：${it.message}") }
             }
         }
+    }
+
+    private fun signatureToClassName(signature: String): String {
+        val inner = signature.removePrefix("L").removeSuffix(";")
+        return inner.replace('/', '.').replace('$', '.')
     }
 
     override suspend fun threads(): List<DapThread> = withContext(Dispatchers.IO) {
@@ -196,7 +219,11 @@ class JavaDebugSession(
                     ref.index < it.codeIndex + it.length
             }
             if (visible.isNotEmpty()) {
-                val values = client.frameValues(ref.threadId, ref.frameId, visible.map { it.slot })
+                val values = client.frameValues(
+                    ref.threadId,
+                    ref.frameId,
+                    visible.map { JdwpSlot(it.slot, it.signature.first().code) },
+                )
                 visible.forEachIndexed { index, local ->
                     val value = values.getOrNull(index) ?: return@forEachIndexed
                     result += DapVariable(
@@ -279,17 +306,22 @@ class JavaDebugSession(
                 ref.index >= it.codeIndex &&
                 ref.index < it.codeIndex + it.length
         } ?: return null
-        return client.frameValues(ref.threadId, ref.frameId, listOf(local.slot)).firstOrNull()
+        return client.frameValues(
+            ref.threadId,
+            ref.frameId,
+            listOf(JdwpSlot(local.slot, local.signature.first().code)),
+        ).firstOrNull()
     }
 
     override suspend fun continueExecution(threadId: Int?) {
         if (closed) return
         withContext(Dispatchers.IO) {
             clearStepRequest()
+            // 先把状态切成「运行中」再恢复 VM，否则事件线程可能已先报告 Paused，这里又把它覆盖掉。
+            onState?.invoke(DapState.Running("运行中"))
             runCatching { client.resumeVm() }
                 .onFailure { onLog?.invoke("继续运行失败：${it.message}") }
         }
-        onState?.invoke(DapState.Running("运行中"))
     }
 
     override suspend fun pause(threadId: Int?) {
@@ -324,6 +356,8 @@ class JavaDebugSession(
                         depth,
                         Jdwp.SUSPEND_ALL,
                     )
+                    // 先置为运行中再恢复 VM，避免事件线程先报 Paused 后又被这里的 Running 覆盖。
+                    onState?.invoke(DapState.Running("单步执行中"))
                     client.resumeVm()
                 } catch (e: Exception) {
                     onLog?.invoke("单步失败：${e.message}")
@@ -331,7 +365,6 @@ class JavaDebugSession(
                 }
             }
         }
-        onState?.invoke(DapState.Running("单步执行中"))
     }
 
     private suspend fun clearStepRequest() {
@@ -366,16 +399,21 @@ class JavaDebugSession(
         }
         for (event in events) {
             when (event.kind) {
-                Jdwp.EK_CLASS_PREPARE -> mutex.withLock {
-                    val typeId = event.refTypeId
-                    val path = pathForType(typeId)
-                    if (path != null) {
-                        loadedClasses[typeId] = path
-                        if (wanted.containsKey(path)) {
-                            runCatching { installForType(typeId, path) }
-                                .onFailure { onLog?.invoke("安装断点失败：${it.message}") }
+                Jdwp.EK_CLASS_PREPARE -> {
+                    mutex.withLock {
+                        val typeId = event.refTypeId
+                        val path = pathForType(typeId)
+                        if (path != null) {
+                            loadedClasses[typeId] = path
+                            if (wanted.containsKey(path)) {
+                                runCatching { installForType(typeId, path) }
+                                    .onFailure { onLog?.invoke("安装断点失败：${it.message}") }
+                            }
                         }
                     }
+                    // ClassPrepare 用 SUSPEND_ALL 挂起，断点装好后需要恢复，否则程序会一直停着。
+                    runCatching { client.resumeVm() }
+                        .onFailure { onLog?.invoke("恢复 JVM 失败：${it.message}") }
                 }
 
                 Jdwp.EK_BREAKPOINT, Jdwp.EK_SINGLE_STEP -> {
