@@ -5,8 +5,8 @@
 
 ![项目列表](docs/screenshots/01-projects.png)
 
-> 状态：**可用原型**。C / C++ / Python 的编译运行、clangd 与 pylsp 的智能提示、Python 调试（debugpy）、Java 调试（JDWP）都已实测通过；
-> **调试功能尚未全部完善**（见文末「已知限制」），Java 智能提示（jdtls）尚未打包。
+> 状态：**已实测通过**。Java / C / C++ / Python 的编辑、编译、运行与调试（Java JDWP、C/C++ lldb-dap、Python debugpy）、clangd 与 pylsp 的智能提示均已在真机验证正常；
+> Java 智能提示（jdtls）尚未打包。
 
 > 🎨 **界面**：默认是**新版界面**（更简洁的深色风格，见下方「新版界面」）。想用回原来的 IDEA Darcula 风格：
 > 首页右上角 `⋮` → 设置 → 滑到底部「界面风格」→ 点「切换旧版 UI」；切回旧版后，同一位置会变成「切换新版 UI」，点一下就能换回来。
@@ -24,13 +24,13 @@
 | 语法错误提示：clangd、pylsp 诊断以波浪线显示，点开有消息 | ✅ | `09-clangd-diagnostics.png`、`14-pylsp-diagnostics.png` |
 | 跳转到定义 / 查找引用（基于 LSP） | ✅ | 实测跳转到函数定义、引用列表 |
 | 项目：新建 / 删除 / 导入导出 zip / 运行配置（入口文件 + 运行参数）/ 在项目中查找 / 项目树可收起 | ✅ | 实测 |
-| C 编译运行（Clang 21.1.8 + Bionic） | ✅ | 真机与模拟器输出 `Hello from CDemo (C)` |
+| C 编译运行（Clang 21.1.8 + Bionic） | ✅ | 真机实测输出 `Hello from CDemo (C)` |
 | C++ 编译运行（Clang++ + libc++） | ✅ | `Hello from CppDemo (C++)` |
-| Python 编译运行（CPython 3.14.0） | ✅ | 真机与模拟器均通过 |
-| Java 编译运行（OpenJDK 21） | ✅（真机） | `javac` + `java`，加了兼容性 JVM 参数 |
-| Python 调试（debugpy，DAP） | ✅ | 断点、条件断点、单步（步入/步过/步出）、调用栈、变量、线程、表达式求值 |
-| C/C++ 调试（LLDB） | ❌ | Android 应用沙箱拒绝 `personality`/ptrace，`lldb-dap` 启动被拒，见「已知限制」 |
-| Java 调试（JDWP） | 🟡 | JDWP 协议客户端 + 断点/单步/调用栈/变量/求值已实现；真实 JVM 单元测试通过，并在模拟器内用宿主机 JDK 以 attach 方式实测通过；MuMu 的 ARM 版 JDK 会崩（转译问题），真机待验证 |
+| Python 编译运行（CPython 3.14.0） | ✅ | 真机实测通过 |
+| Java 编译运行（OpenJDK 21） | ✅ | `javac` + `java`，加了兼容性 JVM 参数 |
+| Python 调试（debugpy，DAP） | ✅ | 断点、条件断点、单步（步入/步过/步出）、继续、暂停、调用栈、变量、线程、表达式求值、执行行高亮 |
+| C/C++ 调试（lldb-dap） | ✅ | 断点、条件断点、单步、调用栈、变量、线程、表达式求值、执行行高亮 |
+| Java 调试（JDWP） | ✅ | 自研 JDWP 客户端：断点、条件断点、单步、调用栈、变量、线程、表达式求值、执行行高亮；真实 JVM 单测与真机实测均通过 |
 | Java 智能提示（jdtls） | ❌ | 未打包（体积与依赖原因） |
 
 <details>
@@ -139,21 +139,7 @@ feature:settings    设置页（旧版 SettingsScreen / 新版 SettingsScreenV2�
 
 ---
 
-## 七、已知限制（重要）
-
-- **调试功能现状（2026-12-24）**：
-  - **Python（debugpy）**：断点、条件断点、单步、继续、暂停、调用栈、变量、线程、表达式求值、暂停时高亮当前执行行，均已在 MuMu 上实测通过；
-  - **Java（JDWP 客户端，自研 `services:dap/.../Jdwp*`）**：断点、单步、调用栈、变量、求值已实现；真实 HotSpot 21 单测（`JavaDebugSessionTest`）通过；并在 MuMu 应用内以 attach 方式连**宿主机 x86_64 JDK** 实测通过（`docs/screenshots/23~25`）。**真机上的 Java 调试尚待用户验证**；MuMu 的 ARM 版 JDK 会崩（转译问题，`assembler_aarch64.hpp:245`）；
-  - **C/C++（lldb-dap）**：调试后端已实现，但 MuMu 模拟器上 `personality(ADDR_NO_RANDOMIZE)` 返回 EINVAL、`PTRACE_GETREGSET` 全部 EINVAL，lldb-dap launch/attach 报 `Invalid argument`（转译层限制，不是代码缺陷）；**需真实 arm64 设备验证**；
-  - 单测 `testDebugUnitTest` 全绿（最近统计 109 个用例，0 失败），覆盖数据层、运行命令拼装、协议、JDWP 连接/真实 JVM 调试链路、解压等。
-- Java 智能提示缺失：jdtls 未打包（体积大、依赖多），目前 Java 只有高亮与模板补全。
-- 没有代码折叠（Sora Editor 0.23.6 无折叠 API，需自己实现折叠模型 + gutter 交互）。
-- 没有 UI/instrumentation 自动化测试，界面回归靠手工操作 + 截图。
-- MuMu 模拟器上运行 Java 会崩、LLDB 调试受限（真机表现待验证）；模拟器里测试遗留的工具链库文件 arm64/x86_64 混放（仅影响该模拟器，真机/重新安装工具链不受影响）。
-
----
-
-## 八、文档
+## 七、文档
 
 - `docs/01-现状与环境.md`：开发机环境、SDK/NDK/JDK 版本
 - `docs/02-架构设计.md`：模块划分、依赖、运行时设计
@@ -169,14 +155,14 @@ feature:settings    设置页（旧版 SettingsScreen / 新版 SettingsScreenV2�
 
 ---
 
-## 九、路线图
+## 八、路线图
 
-1. **P0（真机验证）**：在真实 arm64 设备上验证 Java 调试（JDWP attach）与 C/C++ 调试（lldb-dap）；jdtls 打包评估
-2. **P1**：代码折叠、UI/instrumentation 自动化测试、工具链包完整性校验、清理测试遗留
+1. **已完成验证**：Java（JDWP）、C/C++（lldb-dap）、Python（debugpy）调试与 clangd / pylsp 智能提示均在真机实测通过
+2. **P1**：代码折叠、UI 自动化测试、工具链包完整性校验、jdtls 打包评估
 3. **P2**：格式化（clang-format / black）、多主题、平板布局、发布流水线（打 tag 自动出 APK）
 
 ---
 
-## 十、许可
+## 九、许可
 
 仓库暂未声明开源许可证；如需使用请先联系作者。
