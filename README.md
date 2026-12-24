@@ -120,19 +120,19 @@
 
 ```
 app                 壳：Application/DI/导航/主题
-core:ui             设计系统（Darcula 配色、通用组件）
+core:ui             设计系统（IdeaColors 旧版 Darcula 配色、V2Colors / V2Icons 新版配色、通用组件）
 core:data           项目模型、JSON 持久化、zip 导入导出、模板、设置
 core:process        进程执行（超时、按进程树 kill、流式读取）
 core:archive        tar.gz 解压（保留权限/符号链接）
 services:protocol   JSON-RPC（LSP/DAP 共用）
 services:lsp        LSP 客户端与管理器（clangd / python-lsp-server）
-services:dap        DAP 客户端（debugpy）
-feature:project     项目列表 / 工作区 / 文件树 / 查找
-feature:code        Sora Editor + TextMate 编辑器封装、补全、诊断、模板
-feature:run         运行引擎（RunPlan 生成命令、控制台、可点击报错）
-feature:debug       调试面板（断点、调用栈、变量、线程、求值）
-feature:toolchain   工具链安装/导入
-feature:settings    设置页
+services:dap        调试后端：debugpy（DAP）、lldb-dap（DAP）、Java JDWP 客户端（JdwpProtocol/JdwpConnection/JdwpClient/JavaDebugLauncher/JavaDebugSession）、DapManager 统一派发
+feature:project     项目列表 / 旧版工作区 / 文件树 / 查找；…/v2/ 新版首页 V2ProjectListScreen 与新版工作区 V2ProjectScreen（旧布局 + V2 配色）
+feature:code        Sora Editor + TextMate 编辑器封装、补全、诊断、模板；断点红点 / 当前执行行高亮绘制、查找栏
+feature:run         运行引擎（RunPlan 生成命令、控制台 ConsolePanel 与 V2 配色版 ConsolePanelV2、可点击报错、标准输入）
+feature:debug       调试 ViewModel + DebugPanel / DebugPanelV2（断点、条件断点、调用栈、变量、线程、求值、执行行高亮）
+feature:toolchain   工具链安装/导入（ToolchainScreen 旧版 / ToolchainScreenV2 新版）
+feature:settings    设置页（旧版 SettingsScreen / 新版 SettingsScreenV2，底部可切换界面风格）
 ```
 
 依赖方向单向：`feature:* → core:* / services:*`，`app` 只做组装。
@@ -141,14 +141,15 @@ feature:settings    设置页
 
 ## 七、已知限制（重要）
 
-- **调试功能尚未完善**：
-  - C/C++ 调试不可用：Android 10+ 的应用沙箱拒绝 `personality()` 与 ptrace，`lldb` / `lldb-dap` 启动目标进程失败（`personality set failed` / `Invalid argument`）；需要在真机上继续验证或给 LLDB 打补丁；
-  - Java 调试（JDI）还没实现；
-  - 条件断点、单步、变量、线程、求值这些能力目前只在 **Python（debugpy）** 上验证通过。
+- **调试功能现状（2026-12-24）**：
+  - **Python（debugpy）**：断点、条件断点、单步、继续、暂停、调用栈、变量、线程、表达式求值、暂停时高亮当前执行行，均已在 MuMu 上实测通过；
+  - **Java（JDWP 客户端，自研 `services:dap/.../Jdwp*`）**：断点、单步、调用栈、变量、求值已实现；真实 HotSpot 21 单测（`JavaDebugSessionTest`）通过；并在 MuMu 应用内以 attach 方式连**宿主机 x86_64 JDK** 实测通过（`docs/screenshots/23~25`）。**真机上的 Java 调试尚待用户验证**；MuMu 的 ARM 版 JDK 会崩（转译问题，`assembler_aarch64.hpp:245`）；
+  - **C/C++（lldb-dap）**：调试后端已实现，但 MuMu 模拟器上 `personality(ADDR_NO_RANDOMIZE)` 返回 EINVAL、`PTRACE_GETREGSET` 全部 EINVAL，lldb-dap launch/attach 报 `Invalid argument`（转译层限制，不是代码缺陷）；**需真实 arm64 设备验证**；
+  - 单测 `testDebugUnitTest` 全绿（最近统计 109 个用例，0 失败），覆盖数据层、运行命令拼装、协议、JDWP 连接/真实 JVM 调试链路、解压等。
 - Java 智能提示缺失：jdtls 未打包（体积大、依赖多），目前 Java 只有高亮与模板补全。
-- 没有代码折叠；断点没有行号旁的红点（用菜单设置断点）。
-- 没有 UI/instrumentation 测试，回归靠手动验证；单测 101 个覆盖数据层、运行命令拼装、协议、解压等纯逻辑。
-- MuMu / 模拟器上 LLDB 相关能力受限，真机表现待验证。
+- 没有代码折叠（Sora Editor 0.23.6 无折叠 API，需自己实现折叠模型 + gutter 交互）。
+- 没有 UI/instrumentation 自动化测试，界面回归靠手工操作 + 截图。
+- MuMu 模拟器上运行 Java 会崩、LLDB 调试受限（真机表现待验证）；模拟器里测试遗留的工具链库文件 arm64/x86_64 混放（仅影响该模拟器，真机/重新安装工具链不受影响）。
 
 ---
 
@@ -157,18 +158,21 @@ feature:settings    设置页
 - `docs/01-现状与环境.md`：开发机环境、SDK/NDK/JDK 版本
 - `docs/02-架构设计.md`：模块划分、依赖、运行时设计
 - `docs/03-可行性验证计划.md`：Android 执行 ELF、Bionic、ptrace 等关键验证
+- `docs/04-开发进度.md`：当前进度总览、模块结构、构建测试方法、踩坑与下一步（2026-12-24 更新）
 - `docs/05-阶段总结-2026-12-09.md`：逐阶段实测记录与踩坑
 - `docs/06-交接与下一步.md`：现状快照、未完成清单
 - `docs/07-单APK打包指南.md`：如何打带工具链的单 APK
-- `docs/08-需求对照表.md`：需求 → 实现 → 证据
+- `docs/08-需求对照表.md`：需求 → 实现 → 证据（含界面改版、调试现状）
 - `docs/09-实施计划与差距评估.md`：差距、风险与 P0/P1 计划
+- `docs/10-界面改版.md`：新版 V2 界面设计落地、与旧版切换、代码编辑页恢复旧布局（2026-12-24）
+- `docs/11-更新记录-2026-12-19至12-24.md`：调试高亮、Java JDWP 修复与 attach 实测、V2 界面、工作区恢复的更新记录
 
 ---
 
 ## 九、路线图
 
-1. **P0**：C/C++ 调试（lldb 补丁或真机验证）、jdtls 打包、Java 调试
-2. **P1**：代码折叠、断点红点、UI 测试、工具链包完整性校验
+1. **P0（真机验证）**：在真实 arm64 设备上验证 Java 调试（JDWP attach）与 C/C++ 调试（lldb-dap）；jdtls 打包评估
+2. **P1**：代码折叠、UI/instrumentation 自动化测试、工具链包完整性校验、清理测试遗留
 3. **P2**：格式化（clang-format / black）、多主题、平板布局、发布流水线（打 tag 自动出 APK）
 
 ---
