@@ -53,14 +53,14 @@ jobs:
         run: |
           set -euo pipefail
           bash ./gradlew :app:assembleDebug --console=plain -PbundledToolchain=toolchain-assets
-          cp app/build/outputs/apk/debug/app-debug.apk Android-IDE-v0.1.0-arm64.apk
-          ls -lh Android-IDE-v0.1.0-arm64.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Android-IDE-v0.2.0-arm64.apk
+          ls -lh Android-IDE-v0.2.0-arm64.apk
 
       - name: 发布到 Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0
-          name: Android IDE v0.1.0（arm64 单 APK）
-          body_path: .github/release-notes-v0.1.0.md
+          tag_name: v0.2.0
+          name: Android IDE v0.2.0（arm64 单 APK）
+          body_path: .github/release-notes-v0.2.0.md
           draft: false
-          files: Android-IDE-v0.1.0-arm64.apk
+          files: Android-IDE-v0.2.0-arm64.apk

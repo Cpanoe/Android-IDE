@@ -245,7 +245,7 @@ fun V2SettingsScreen(
                 Spacer(Modifier.width(12.dp))
                 Column {
                     Text("Android IDE", color = V2Colors.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("版本 1.0.0 · 本地多语言开发环境", color = V2Colors.Muted, fontSize = 11.5.sp)
+                    Text("版本 0.2.0 · 本地多语言开发环境", color = V2Colors.Muted, fontSize = 11.5.sp)
                 }
             }
             Spacer(Modifier.height(10.dp))

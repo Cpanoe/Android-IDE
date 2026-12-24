@@ -14,8 +14,8 @@ android {
         // 28 而不是 35/36：Android 10+ 的 exec 限制是按 targetSdk 生效的。
         // 详见 docs/02-架构设计.md 决策 D1。
         targetSdk = 28
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
 
         // 产品要求只支持 arm64-v8a：过滤掉依赖库（如 androidx.graphics.path）自带的其它 ABI
         ndk {
