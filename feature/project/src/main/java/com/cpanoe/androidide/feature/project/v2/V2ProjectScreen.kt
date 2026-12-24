@@ -1,15 +1,15 @@
-package com.cpanoe.androidide.feature.project.v2
+﻿package com.cpanoe.androidide.feature.project.v2
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,99 +17,99 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.cpanoe.androidide.data.EditorPreferences
+import com.cpanoe.androidide.data.model.Project
 import com.cpanoe.androidide.data.model.ProjectEntry
 import com.cpanoe.androidide.data.model.ProjectLanguage
 import com.cpanoe.androidide.feature.code.CodeEditorPane
 import com.cpanoe.androidide.feature.code.triggerCompletion
 import com.cpanoe.androidide.feature.debug.DebugPanelV2
 import com.cpanoe.androidide.feature.debug.DebugViewModel
-import com.cpanoe.androidide.feature.project.ProjectFilesViewModel
-import com.cpanoe.androidide.feature.project.ProjectSearchHit
+import com.cpanoe.androidide.feature.run.ConsolePanelV2
 import com.cpanoe.androidide.feature.run.RunController
 import com.cpanoe.androidide.feature.run.SourcePaths
-import com.cpanoe.androidide.feature.run.ToolchainStatus
 import com.cpanoe.androidide.services.lsp.LspLocation
 import com.cpanoe.androidide.uikit.V2Colors
-import com.cpanoe.androidide.uikit.V2Icons
+import com.cpanoe.androidide.feature.project.OpenFile
+import com.cpanoe.androidide.feature.project.ProjectFilesViewModel
+import com.cpanoe.androidide.feature.project.ProjectSearchHit
 import kotlinx.coroutines.launch
-import java.io.File
+import kotlinx.coroutines.withContext
 
 /**
- * 新版工作区（编辑器页）。
+ * 项目工作区：IDEA 的三段式布局。
  *
- * 结构（从上到下）：
- * ┌ 顶栏：返回 / 项目名 + 当前文件 / 保存状态 / ⋮ 菜单
- * ├ 标签栏：多文件标签 + 新建
- * ├ 编辑器（占满剩余空间）
- * ├ 语言服务不可用提示条（只在缺少工具链时出现）
- * ├ 状态栏：语言 · 行列 / 空格宽度 · utf-8 · 断点开关
- * └ 底部操作栏：运行 / 停止 / 调试 / 输出
- *
- * 输出面板和调试面板是从底部盖住编辑区的半屏面板（再点一次按钮或点收起箭头回到编辑区）。
- * 所有真正的功能（文件、保存、编译运行、LSP、调试）都由旧版同一批 ViewModel 提供，
- * 这里只负责显示与交互。
+ * ┌──────────────────────────────────────────┐
+ * │ 工具栏：返回 / 项目名 / 保存 / 运行 / 控制台 │
+ * ├──────────┬───────────────────────────────┤
+ * │ 文件树    │ 标签页：Main.java ×            │
+ * │          ├───────────────────────────────┤
+ * │          │ 编辑器                         │
+ * ├──────────┴───────────────────────────────┤
+ * │ 控制台（可折叠）                           │
+ * ├──────────────────────────────────────────┤
+ * │ 状态栏：Java · Main.java · 已保存          │
+ * └──────────────────────────────────────────┘
  */
 @Composable
-fun V2ProjectScreen(
+fun ProjectScreenBody(
     viewModel: ProjectFilesViewModel,
     runController: RunController,
     debugViewModel: DebugViewModel,
@@ -122,19 +122,20 @@ fun V2ProjectScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val toolchain = remember(runState.exitCode, runState.running) { runController.status() }
-    val context = LocalContext.current
-
+    var treeDialog by remember { mutableStateOf<TreeDialog?>(null) }
     var showMenu by remember { mutableStateOf(false) }
     var findVisible by remember { mutableStateOf(false) }
     var settingsVisible by remember { mutableStateOf(false) }
     var debugVisible by remember { mutableStateOf(false) }
+    // 项目树可收起，像 IDEA 一样把空间让给编辑器。
+    // 项目树可收起，像 IDEA 一样把空间让给编辑器；默认收起，运行时先看到代码。
     var treeVisible by remember { mutableStateOf(false) }
-    var treeDialog by remember { mutableStateOf<TreeDialog?>(null) }
     var editorRef by remember { mutableStateOf<io.github.rosemoe.sora.widget.CodeEditor?>(null) }
     var pendingSeek by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var references by remember { mutableStateOf<List<LspLocation>?>(null) }
     var goToLineVisible by remember { mutableStateOf(false) }
     var goToLineInput by remember { mutableStateOf("") }
+    // 条件断点：行号用 1 基（与编辑器一致），条件为空表示普通断点。
     var conditionVisible by remember { mutableStateOf(false) }
     var conditionInput by remember { mutableStateOf("") }
     var conditionLine by remember { mutableStateOf(1) }
@@ -142,14 +143,9 @@ fun V2ProjectScreen(
     var searchQuery by remember { mutableStateOf("") }
     var searchHits by remember { mutableStateOf<List<ProjectSearchHit>?>(null) }
     var searchRunning by remember { mutableStateOf(false) }
-    var bannerDismissed by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
-    val language = state.project?.language
-    val activeFile = state.activeFile
-    val lspIssue = state.lspStatus.takeIf { it.removePrefix("智能提示：").startsWith("缺少") }
-    LaunchedEffect(language) { bannerDismissed = false }
-
-    // 当前暂停帧：自动打开源码文件、滚动到执行行并高亮（和旧版相同，读同一个 DebugViewModel）。
+    // 当前暂停帧：用于自动打开暂停所在文件、滚动到执行行并高亮（模仿 IDEA 当前执行点）。
     val pausedActive = debugState.isPaused
     val pausedPath = if (pausedActive) debugState.currentSourcePath else null
     val pausedLine = if (pausedActive) debugState.currentLine else null
@@ -157,7 +153,9 @@ fun V2ProjectScreen(
 
     LaunchedEffect(pausedPath, pausedActive) {
         val source = pausedPath ?: return@LaunchedEffect
-        val relative = withContextIO { viewModel.relativePathOf(source) } ?: return@LaunchedEffect
+        val relative = withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { viewModel.relativePathOf(source) }.getOrNull()
+        } ?: return@LaunchedEffect
         if (state.activeFile?.path != relative) viewModel.openFile(relative)
     }
 
@@ -197,41 +195,6 @@ fun V2ProjectScreen(
         }
     }
 
-    LaunchedEffect(pendingSeek, editorRef) {
-        val seek = pendingSeek ?: return@LaunchedEffect
-        val editor = editorRef ?: return@LaunchedEffect
-        editor.setSelection(seek.first, seek.second)
-        editor.ensurePositionVisible(seek.first, seek.second)
-        pendingSeek = null
-    }
-
-    val runProject: () -> Unit = {
-        val project = state.project
-        if (project != null) {
-            scope.launch {
-                viewModel.saveAll()
-                runController.run(project)
-                viewModel.showConsole()
-                viewModel.refreshEntries()
-            }
-        }
-    }
-    val toggleBreakpoint: () -> Unit = {
-        val active = state.activeFile
-        if (active == null) {
-            scope.launch { snackbarHostState.showSnackbar("先打开一个文件") }
-        } else {
-            debugViewModel.toggleBreakpoint(active.path, state.cursorLine + 1)
-            val nowSet = debugViewModel.isBreakpointAt(active.path, state.cursorLine + 1)
-            scope.launch {
-                snackbarHostState.showSnackbar(
-                    if (nowSet) "已在第 ${state.cursorLine + 1} 行设置断点"
-                    else "已取消第 ${state.cursorLine + 1} 行的断点",
-                )
-            }
-        }
-    }
-
     Scaffold(
         containerColor = V2Colors.Bg,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -242,463 +205,283 @@ fun V2ProjectScreen(
                 .padding(innerPadding)
                 .windowInsetsPadding(WindowInsets.navigationBars),
         ) {
-            // ---------- 顶栏 ----------
-            Row(
-                modifier = Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = V2Colors.Ink)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = state.project?.name ?: "",
-                        color = V2Colors.Ink,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (language != null) {
-                        Text(
-                            text = "${activeFile?.name ?: language.sourceFileName} · ${language.displayName}",
-                            color = V2Colors.Muted,
-                            fontSize = 10.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+            ProjectToolbar(
+                project = state.project,
+                dirty = state.openFiles.any { it.dirty },
+                running = runState.running,
+                consoleVisible = state.consoleVisible,
+                onBack = onBack,
+                onSave = viewModel::saveNow,
+                onRun = {
+                    val project = state.project ?: return@ProjectToolbar
+                    scope.launch {
+                        viewModel.saveAll()
+                        runController.run(project)
+                        viewModel.showConsole()
                     }
-                }
-                val dirty = state.openFiles.any { it.dirty }
-                Text(
-                    text = if (dirty) "未保存" else "已保存",
-                    color = if (dirty) V2Colors.AmberSoft else V2Colors.Muted,
-                    fontSize = 11.sp,
-                    modifier = Modifier.padding(start = 6.dp, end = 2.dp),
-                )
-                Box {
-                    IconButton(onClick = { showMenu = !showMenu }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = V2Colors.Muted)
+                },
+                onToggleConsole = viewModel::toggleConsole,
+                onToggleFind = {
+                    showMenu = false
+                    findVisible = !findVisible
+                },
+                breakpointHere = state.activeFile?.let {
+                    debugViewModel.isBreakpointAt(it.path, state.cursorLine + 1)
+                } == true,
+                showMenu = showMenu,
+                onMenuClick = { showMenu = !showMenu },
+                onDismissMenu = { showMenu = false },
+                onExport = {
+                    showMenu = false
+                    exportLauncher.launch("${viewModel.projectName()}.zip")
+                },
+                onOpenSettings = {
+                    showMenu = false
+                    settingsVisible = true
+                },
+                onComplete = { editorRef?.triggerCompletion() },
+                debugVisible = debugVisible,
+                onToggleDebug = {
+                    debugVisible = !debugVisible
+                    if (debugVisible) {
+                        viewModel.saveNow()
+                        viewModel.showConsole()
                     }
-                    DropdownMenu(
-                        expanded = showMenu,
-                        onDismissRequest = { showMenu = false },
-                        containerColor = V2Colors.Raised,
-                    ) {
-                        fun close() { showMenu = false }
-                        V2MenuItem("运行配置…") { close(); settingsVisible = true }
-                        V2MenuItem("切换断点（当前行）") { close(); toggleBreakpoint() }
-                        V2MenuItem("条件断点（当前行）…") {
-                            close()
-                            val active = state.activeFile
-                            if (active == null) {
-                                scope.launch { snackbarHostState.showSnackbar("先打开一个文件") }
-                            } else {
-                                conditionLine = state.cursorLine + 1
-                                conditionInput = debugViewModel.conditionOf(active.path, state.cursorLine + 1).orEmpty()
-                                conditionVisible = true
-                            }
-                        }
-                        V2MenuItem("跳转到定义") {
-                            close()
-                            val active = state.activeFile
-                            if (active == null) {
-                                scope.launch { snackbarHostState.showSnackbar("先打开一个文件") }
-                            } else {
-                                scope.launch {
-                                    val hit = viewModel.gotoDefinition(active.path, state.cursorLine, state.cursorColumn)
-                                    if (hit == null) {
-                                        snackbarHostState.showSnackbar("没有找到定义：语言服务器可能未就绪，或定义不在本项目内")
-                                    } else {
-                                        viewModel.openFile(hit.path)
-                                        pendingSeek = hit.line to hit.character
-                                    }
-                                }
-                            }
-                        }
-                        V2MenuItem("查找引用") {
-                            close()
-                            val active = state.activeFile
-                            if (active == null) {
-                                scope.launch { snackbarHostState.showSnackbar("先打开一个文件") }
-                            } else {
-                                scope.launch {
-                                    val hits = viewModel.findReferences(active.path, state.cursorLine, state.cursorColumn)
-                                    if (hits.isEmpty()) snackbarHostState.showSnackbar("没有找到引用：语言服务器可能未就绪")
-                                    else references = hits
-                                }
-                            }
-                        }
-                        V2MenuItem("手动触发补全") { close(); editorRef?.triggerCompletion() }
-                        V2MenuItem(if (findVisible) "关闭查找替换" else "查找 / 替换（当前文件）") {
-                            close()
-                            findVisible = !findVisible
-                        }
-                        V2MenuItem("项目文件…") { close(); treeVisible = true }
-                        V2MenuItem("跳转到行…") { close(); goToLineInput = ""; goToLineVisible = true }
-                        V2MenuItem("在项目中查找…") { close(); searchVisible = true }
-                        V2MenuItem("导出项目为 zip") {
-                            close()
-                            exportLauncher.launch("${viewModel.projectName()}.zip")
+                },
+                onToggleBreakpoint = {
+                    val active = state.activeFile
+                    if (active == null) {
+                        scope.launch { snackbarHostState.showSnackbar("先在左侧打开一个文件") }
+                    } else {
+                        debugViewModel.toggleBreakpoint(active.path, state.cursorLine + 1)
+                        val nowSet = debugViewModel.isBreakpointAt(active.path, state.cursorLine + 1)
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                if (nowSet) "已在第 ${state.cursorLine + 1} 行设置断点"
+                                else "已取消第 ${state.cursorLine + 1} 行的断点",
+                            )
                         }
                     }
-                }
+                },
+                onToggleConditionBreakpoint = {
+                    val active = state.activeFile
+                    if (active == null) {
+                        scope.launch { snackbarHostState.showSnackbar("先在左侧打开一个文件") }
+                    } else {
+                        conditionLine = state.cursorLine + 1
+                        conditionInput = debugViewModel.conditionOf(active.path, state.cursorLine + 1).orEmpty()
+                        conditionVisible = true
+                    }
+                },
+                onGotoDefinition = {
+                    showMenu = false
+                    val active = state.activeFile
+                    if (active == null) {
+                        scope.launch { snackbarHostState.showSnackbar("先在左侧打开一个文件") }
+                    } else {
+                        scope.launch {
+                            val hit = viewModel.gotoDefinition(active.path, state.cursorLine, state.cursorColumn)
+                            if (hit == null) {
+                                snackbarHostState.showSnackbar("没有找到定义：语言服务器可能未就绪，或定义不在本项目内")
+                            } else {
+                                viewModel.openFile(hit.path)
+                                pendingSeek = hit.line to hit.character
+                            }
+                        }
+                    }
+                },
+                onFindReferences = {
+                    showMenu = false
+                    val active = state.activeFile
+                    if (active == null) {
+                        scope.launch { snackbarHostState.showSnackbar("先在左侧打开一个文件") }
+                    } else {
+                        scope.launch {
+                            val hits = viewModel.findReferences(active.path, state.cursorLine, state.cursorColumn)
+                            if (hits.isEmpty()) {
+                                snackbarHostState.showSnackbar("没有找到引用：语言服务器可能未就绪")
+                            } else {
+                                references = hits
+                            }
+                        }
+                    }
+                },
+                onSearchInProject = {
+                    showMenu = false
+                    searchVisible = true
+                },
+                onGoToLine = {
+                    showMenu = false
+                    goToLineInput = ""
+                    goToLineVisible = true
+                },
+                treeVisible = treeVisible,
+                onToggleTree = { treeVisible = !treeVisible },
+            )
+
+            // 跳转定义：同一个文件时不会重建编辑器（key 没变），所以用这个 effect 统一处理光标定位。
+            LaunchedEffect(pendingSeek, editorRef) {
+                val seek = pendingSeek ?: return@LaunchedEffect
+                val editor = editorRef ?: return@LaunchedEffect
+                editor.setSelection(seek.first, seek.second)
+                editor.ensurePositionVisible(seek.first, seek.second)
+                pendingSeek = null
             }
 
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // ---------- 标签栏 ----------
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(40.dp)
-                            .background(V2Colors.Bg),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            state.openFiles.forEach { file ->
-                                V2Tab(
-                                    name = file.name,
-                                    active = file.path == state.activePath,
-                                    dirty = file.dirty,
-                                    onClick = { viewModel.activate(file.path) },
-                                    onClose = { viewModel.closeFile(file.path) },
-                                )
-                            }
-                        }
-                        IconButton(
-                            onClick = { treeDialog = TreeDialog.NewEntry(null, false) },
-                            modifier = Modifier.width(40.dp).fillMaxHeight(),
-                        ) {
-                            Text("＋", color = V2Colors.Muted, fontSize = 18.sp)
-                        }
-                    }
-                    HorizontalDivider(color = V2Colors.Stroke)
+            HorizontalDivider(color = V2Colors.Stroke)
 
-                    // ---------- 编辑器 ----------
-                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                        if (activeFile == null) {
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text("还没有打开的文件", color = V2Colors.Ink2, fontSize = 15.sp)
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    "点右上角 ＋ 新建文件，或从 ⋮ → 项目文件里选一个。",
-                                    color = V2Colors.Muted,
-                                    fontSize = 12.sp,
-                                )
-                            }
-                        } else {
-                            CodeEditorPane(
-                                filePath = activeFile.path,
-                                text = activeFile.content,
-                                onTextChange = viewModel::onContentChanged,
-                                onCursorChange = viewModel::onCursorChanged,
-                                showFind = findVisible,
-                                onCloseFind = { findVisible = false },
-                                diagnostics = state.diagnostics[viewModel.absolutePath(activeFile.path)].orEmpty(),
-                                completionSource = { line, column ->
-                                    val path = viewModel.absolutePath(activeFile.path)
-                                    kotlinx.coroutines.runBlocking { viewModel.requestCompletion(path, line, column) }
-                                },
-                                onEditorReady = { editor ->
-                                    editorRef = editor
-                                    val seek = pendingSeek
-                                    if (editor != null && seek != null) {
-                                        editor.setSelection(seek.first, seek.second)
-                                        editor.ensurePositionVisible(seek.first, seek.second)
-                                        pendingSeek = null
-                                    }
-                                },
-                                modifier = Modifier.fillMaxSize(),
-                                preferences = preferences,
-                                executionLine = pausedLine
-                                    ?.takeIf { pausedPath?.let { p -> sameFilePath(p, viewModel.absolutePath(activeFile.path)) } == true }
-                                    ?.let { (it - 1).coerceAtLeast(0) },
-                                breakpoints = debugViewModel.breakpointLines(activeFile.path).map { it - 1 }.toSet(),
-                            )
-                        }
-                    }
-
-                    // ---------- 语言服务不可用提示条 ----------
-                    if (lspIssue != null && !bannerDismissed) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(V2Colors.BannerBg)
-                                .border(0.5.dp, V2Colors.BannerStroke)
-                                .padding(start = 12.dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("⚠", color = V2Colors.AmberSoft, fontSize = 14.sp)
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "${language?.displayName ?: ""} 智能提示不可用",
-                                    color = V2Colors.AmberSoft,
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                val tool = lspIssue.removePrefix("智能提示：").removePrefix("缺少 ").substringBefore("：").trim()
-                                Text(
-                                    text = "缺少 $tool 语言服务 · 可在「工具链」里安装",
-                                    color = V2Colors.Muted,
-                                    fontSize = 11.sp,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            IconButton(onClick = { bannerDismissed = true }, modifier = Modifier.size(32.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "忽略提示", tint = V2Colors.Muted, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-
-                    // ---------- 状态栏 ----------
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(26.dp)
-                            .background(V2Colors.Bg)
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (language != null) {
-                            Box(
-                                modifier = Modifier.size(6.dp).clip(CircleShape)
-                                    .background(if (language == ProjectLanguage.JAVA) V2Colors.Java else if (language == ProjectLanguage.PYTHON) V2Colors.Python else V2Colors.Green),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(language.displayName, color = V2Colors.Muted, fontSize = 10.5.sp)
-                            Spacer(Modifier.width(12.dp))
-                        }
-                        if (activeFile != null) {
-                            Text(
-                                text = "Ln ${state.cursorLine + 1}, Col ${state.cursorColumn + 1}",
-                                color = V2Colors.Muted,
-                                fontSize = 10.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                maxLines = 1,
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = "空格: ${preferences.tabWidth}",
-                            color = V2Colors.Muted,
-                            fontSize = 10.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Text("utf-8", color = V2Colors.Muted, fontSize = 10.5.sp, fontFamily = FontFamily.Monospace)
-                        if (activeFile != null) {
-                            val here = debugViewModel.isBreakpointAt(activeFile.path, state.cursorLine + 1)
-                            Spacer(Modifier.width(10.dp))
-                            Box(
-                                modifier = Modifier.size(22.dp).clickable(onClick = toggleBreakpoint),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(11.dp)
-                                        .clip(CircleShape)
-                                        .background(if (here) V2Colors.Danger else Color.Transparent)
-                                        .border(1.dp, if (here) V2Colors.Danger else V2Colors.Muted, CircleShape),
-                                )
-                            }
-                        }
-                    }
-
-                    // ---------- 底部操作栏（输出/调试面板盖上来时不显示） ----------
-                    if (!state.consoleVisible && !debugVisible) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(V2Colors.Bg)
-                                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            // 运行
-                            Row(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (runState.running) V2Colors.GreenDim else V2Colors.Green)
-                                    .clickable(enabled = !runState.running, onClick = runProject),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center,
-                            ) {
-                                Text("▶", color = V2Colors.OnGreen, fontSize = 13.sp)
-                                Spacer(Modifier.width(8.dp))
-                                Text("运行", color = V2Colors.OnGreen, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            // 停止
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(V2Colors.Raised)
-                                    .border(1.dp, V2Colors.Stroke, RoundedCornerShape(12.dp))
-                                    .clickable(enabled = runState.running) { runController.stop() },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Box(
-                                    Modifier
-                                        .size(11.dp)
-                                        .clip(RoundedCornerShape(2.dp))
-                                        .background(if (runState.running) V2Colors.DangerSoft else V2Colors.Faint),
-                                )
-                            }
-                            // 调试
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (debugVisible) V2Colors.SelectBg else V2Colors.Raised)
-                                    .border(1.dp, if (debugVisible) V2Colors.Green.copy(alpha = 0.6f) else V2Colors.Stroke, RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        debugVisible = !debugVisible
-                                        if (debugVisible) {
-                                            viewModel.saveNow()
-                                        }
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    V2Icons.BugReport,
-                                    contentDescription = "调试",
-                                    tint = if (debugVisible) V2Colors.GreenSoft else V2Colors.Ink2,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                            // 输出
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(V2Colors.Raised)
-                                    .border(1.dp, V2Colors.Stroke, RoundedCornerShape(12.dp))
-                                    .clickable(enabled = true) {
-                                        if (debugVisible) debugVisible = false
-                                        viewModel.toggleConsole()
-                                    },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(">_", color = V2Colors.Ink2, fontSize = 12.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                }
-
-                // ---------- 半屏面板（层级在编辑区上方，从底部盖住） ----------
+            Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 if (treeVisible) {
-                    V2FileSheet(
+                    FileTreePane(
                         entries = state.entries,
                         activePath = state.activePath,
-                        onOpen = { path -> viewModel.openFile(path); treeVisible = false },
-                        onNewEntry = { parent, dir -> treeDialog = TreeDialog.NewEntry(parent, dir) },
+                        modifier = Modifier.width(168.dp).fillMaxHeight(),
+                        onOpenFile = viewModel::openFile,
+                        onNewEntry = { parentDir, directory ->
+                            treeDialog = TreeDialog.NewEntry(parentDir, directory)
+                        },
                         onRename = { entry -> treeDialog = TreeDialog.Rename(entry) },
                         onDelete = { entry -> treeDialog = TreeDialog.Delete(entry) },
-                        onClose = { treeVisible = false },
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.72f),
                     )
-                } else if (debugVisible) {
-                    Column(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .fillMaxHeight(0.72f)
-                            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-                            .background(V2Colors.Panel),
-                    ) {
-                        Box(modifier = Modifier.fillMaxWidth().height(20.dp), contentAlignment = Alignment.Center) {
-                            Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(V2Colors.StrokeStrong))
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("调试", color = V2Colors.Ink, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Spacer(Modifier.weight(1f))
-                            IconButton(onClick = { debugVisible = false }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "收起调试面板", tint = V2Colors.Muted)
-                            }
-                        }
-                        DebugPanelV2(
-                            state = debugState,
-                            onStart = {
-                                scope.launch {
-                                    viewModel.saveAll()
-                                    debugViewModel.startDebug()
+                    VerticalDivider(color = V2Colors.Stroke)
+                }
+
+                Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    TabStrip(
+                        openFiles = state.openFiles,
+                        activePath = state.activePath,
+                        onSelect = viewModel::activate,
+                        onClose = viewModel::closeFile,
+                    )
+                    HorizontalDivider(color = V2Colors.Stroke)
+
+                    val activeFile = state.activeFile
+                    if (activeFile == null) {
+                        EmptyEditorHint()
+                    } else {
+                        CodeEditorPane(
+                            filePath = activeFile.path,
+                            text = activeFile.content,
+                            onTextChange = viewModel::onContentChanged,
+                            onCursorChange = viewModel::onCursorChanged,
+                            showFind = findVisible,
+                            onCloseFind = { findVisible = false },
+                            diagnostics = state.diagnostics[viewModel.absolutePath(activeFile.path)].orEmpty(),
+                            completionSource = { line, column ->
+                                val path = viewModel.absolutePath(activeFile.path)
+                                kotlinx.coroutines.runBlocking { viewModel.requestCompletion(path, line, column) }
+                            },
+                            onEditorReady = { editor ->
+                                editorRef = editor
+                                val seek = pendingSeek
+                                if (editor != null && seek != null) {
+                                    editor.setSelection(seek.first, seek.second)
+                                    editor.ensurePositionVisible(seek.first, seek.second)
+                                    pendingSeek = null
                                 }
                             },
-                            onStop = debugViewModel::stopDebug,
-                            onResume = debugViewModel::resume,
-                            onPause = debugViewModel::pause,
-                            onStepOver = debugViewModel::stepOver,
-                            onStepInto = debugViewModel::stepInto,
-                            onStepOut = debugViewModel::stepOut,
-                            onSelectFrame = debugViewModel::selectFrame,
-                            onSelectThread = debugViewModel::selectThread,
-                            onEvaluate = debugViewModel::evaluate,
-                            onToggleBreakpoint = debugViewModel::toggleAbsoluteBreakpoint,
-                            onClear = debugViewModel::clearOutput,
-                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            modifier = Modifier.fillMaxSize(),
+                            preferences = preferences,
+                            executionLine = pausedLine
+                                ?.takeIf { pausedPath?.let { p -> sameFilePath(p, viewModel.absolutePath(activeFile.path)) } == true }
+                                ?.let { (it - 1).coerceAtLeast(0) },
+                            // 断点表存的是 1 基行号；Sora 的行是 0 基。
+                            breakpoints = debugViewModel.breakpointLines(activeFile.path)
+                                .map { it - 1 }
+                                .toSet(),
                         )
                     }
-                } else if (state.consoleVisible) {
-                    V2OutputSheet(
-                        state = runState,
-                        onRun = runProject,
-                        onStop = runController::stop,
-                        onClear = runController::clear,
-                        onSendStdin = runController::sendStdin,
-                        onOpenLocation = { path, line ->
-                            val projectDir = viewModel.projectDirOrNull()
-                            val relative = if (projectDir != null) {
-                                SourcePaths.toProjectRelative(File(projectDir), path)
-                            } else {
-                                viewModel.relativePathOf(path)
-                            }
-                            if (relative != null && state.project != null) {
-                                scope.launch {
-                                    viewModel.openFile(relative)
-                                    pendingSeek = (line - 1).coerceAtLeast(0) to 0
-                                }
-                            }
-                        },
-                        onCollapse = { viewModel.toggleConsole() },
-                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.72f),
-                    )
                 }
             }
+
+            if (debugVisible) {
+                HorizontalDivider(color = V2Colors.Stroke)
+                DebugPanelV2(
+                    state = debugState,
+                    onStart = {
+                        // 调试读的也是磁盘上的脚本，先把没落盘的改动写完再启动。
+                        scope.launch {
+                            viewModel.saveAll()
+                            debugViewModel.startDebug()
+                        }
+                    },
+                    onStop = debugViewModel::stopDebug,
+                    onResume = debugViewModel::resume,
+                    onPause = debugViewModel::pause,
+                    onStepOver = debugViewModel::stepOver,
+                    onStepInto = debugViewModel::stepInto,
+                    onStepOut = debugViewModel::stepOut,
+                    onSelectFrame = debugViewModel::selectFrame,
+                    onSelectThread = debugViewModel::selectThread,
+                    onEvaluate = debugViewModel::evaluate,
+                    onToggleBreakpoint = debugViewModel::toggleAbsoluteBreakpoint,
+                    onClear = debugViewModel::clearOutput,
+                    modifier = Modifier.fillMaxWidth().height(300.dp),
+                )
+            } else if (state.consoleVisible) {
+                HorizontalDivider(color = V2Colors.Stroke)
+                ConsolePanelV2(
+                    state = runState,
+                    toolchain = toolchain,
+                    onRun = {
+                        val project = state.project ?: return@ConsolePanelV2
+                        scope.launch {
+                            viewModel.saveAll()
+                            runController.run(project)
+                            viewModel.refreshEntries()
+                        }
+                    },
+                    onStop = runController::stop,
+                    onClear = runController::clear,
+                    onSendStdin = runController::sendStdin,
+                    onOpenLocation = { path, line ->
+                        // 编译器报错行点击 → 打开对应文件并跳到该行（line 是 1 基）。
+                        // javac 可能只给 "Main.java"，clang 给绝对路径 —— 统一换算成项目内相对路径。
+                        val projectDir = viewModel.projectDirOrNull()
+                        val relative = if (projectDir != null) {
+                            SourcePaths.toProjectRelative(java.io.File(projectDir), path)
+                        } else {
+                            viewModel.relativePathOf(path)
+                        }
+                        if (relative != null && state.project != null) {
+                            scope.launch {
+                                viewModel.openFile(relative)
+                                pendingSeek = (line - 1).coerceAtLeast(0) to 0
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(240.dp),
+                )
+            }
+
+            StatusBar(
+                project = state.project,
+                activeFile = state.activeFile,
+                cursorLine = state.cursorLine,
+                cursorColumn = state.cursorColumn,
+                lspStatus = state.lspStatus,
+            )
         }
     }
 
-    // ---------- 对话框 ----------
     when (val dialog = treeDialog) {
-        is TreeDialog.NewEntry -> V2NameDialog(
+        is TreeDialog.NewEntry -> NameDialog(
             title = if (dialog.directory) "新建目录" else "新建文件",
             initial = "",
             confirmLabel = "创建",
             description = if (dialog.parentDir.isNullOrEmpty()) "位置：项目根目录" else "位置：${dialog.parentDir}",
             onDismiss = { treeDialog = null },
             onConfirm = { name ->
-                if (dialog.directory) viewModel.createDirectory(dialog.parentDir, name)
-                else viewModel.createFile(dialog.parentDir, name)
+                if (dialog.directory) {
+                    viewModel.createDirectory(dialog.parentDir, name)
+                } else {
+                    viewModel.createFile(dialog.parentDir, name)
+                }
                 treeDialog = null
             },
         )
 
-        is TreeDialog.Rename -> V2NameDialog(
+        is TreeDialog.Rename -> NameDialog(
             title = "重命名",
             initial = dialog.entry.name,
             confirmLabel = "确定",
@@ -710,24 +493,33 @@ fun V2ProjectScreen(
             },
         )
 
-        is TreeDialog.Delete -> V2ConfirmDialog(
-            title = "删除",
-            message = "确定删除 ${dialog.entry.path}" + if (dialog.entry.isDirectory) " 及其全部内容？" else " ？",
-            confirmLabel = "删除",
-            onDismiss = { treeDialog = null },
-            onConfirm = {
-                viewModel.delete(dialog.entry.path)
-                treeDialog = null
+        is TreeDialog.Delete -> AlertDialog(
+            onDismissRequest = { treeDialog = null },
+            containerColor = V2Colors.Panel,
+            title = { Text("删除", color = V2Colors.Ink, fontSize = 15.sp) },
+            text = {
+                Text(
+                    text = "确定删除 ${dialog.entry.path}" +
+                        if (dialog.entry.isDirectory) " 及其全部内容？" else " ？",
+                    color = V2Colors.Muted,
+                    fontSize = 12.sp,
+                )
             },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.delete(dialog.entry.path)
+                    treeDialog = null
+                }) { Text("删除", color = V2Colors.DangerSoft) }
+            },
+            dismissButton = { TextButton(onClick = { treeDialog = null }) { Text("取消") } },
         )
 
         null -> Unit
     }
 
     if (settingsVisible) {
-        V2RunSettingsDialog(
-            entryFile = state.project?.entryFile.orEmpty(),
-            runArgs = state.project?.runArgs.orEmpty(),
+        RunSettingsDialog(
+            project = state.project,
             onDismiss = { settingsVisible = false },
             onConfirm = { entryFile, runArgs ->
                 viewModel.updateSettings(entryFile, runArgs)
@@ -737,7 +529,7 @@ fun V2ProjectScreen(
     }
 
     references?.let { hits ->
-        V2ReferencesDialog(
+        ReferencesDialog(
             hits = hits,
             onDismiss = { references = null },
             onPick = { hit ->
@@ -749,19 +541,18 @@ fun V2ProjectScreen(
     }
 
     if (searchVisible) {
-        V2SearchDialog(
+        SearchInProjectDialog(
             query = searchQuery,
             running = searchRunning,
             hits = searchHits,
             onQueryChange = { searchQuery = it },
             onSearch = {
                 val query = searchQuery
-                if (query.isNotBlank()) {
-                    searchRunning = true
-                    scope.launch {
-                        searchHits = viewModel.searchInProject(query)
-                        searchRunning = false
-                    }
+                if (query.isBlank()) return@SearchInProjectDialog
+                searchRunning = true
+                scope.launch {
+                    searchHits = viewModel.searchInProject(query)
+                    searchRunning = false
                 }
             },
             onDismiss = { searchVisible = false },
@@ -774,7 +565,7 @@ fun V2ProjectScreen(
     }
 
     if (goToLineVisible) {
-        V2GoToLineDialog(
+        GoToLineDialog(
             input = goToLineInput,
             maxLine = state.activeFile?.content?.lines()?.size ?: 1,
             onInputChange = { goToLineInput = it },
@@ -789,7 +580,7 @@ fun V2ProjectScreen(
     if (conditionVisible) {
         val active = state.activeFile
         if (active != null) {
-            V2ConditionDialog(
+            ConditionBreakpointDialog(
                 line = conditionLine,
                 input = conditionInput,
                 onInputChange = { conditionInput = it },
@@ -803,616 +594,157 @@ fun V2ProjectScreen(
     }
 }
 
-// =====================================================================================
-// 顶栏 / 标签 / 底部按钮
-// =====================================================================================
-
+/** 条件断点：只有表达式为真时才停在该行（debugpy 把 condition 原样交给 Python 求值）。 */
 @Composable
-private fun ColumnScope.V2MenuItem(label: String, onClick: () -> Unit) {
-    DropdownMenuItem(
-        text = { Text(label, color = V2Colors.Ink, fontSize = 13.sp) },
-        onClick = onClick,
-    )
-}
-
-@Composable
-private fun V2Tab(name: String, active: Boolean, dirty: Boolean, onClick: () -> Unit, onClose: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .height(40.dp)
-            .background(if (active) V2Colors.Panel else V2Colors.Bg)
-            .clickable(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxHeight().padding(start = 12.dp, end = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = name + if (dirty) " ●" else "",
-                color = if (active) V2Colors.Ink else V2Colors.Muted,
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                maxLines = 1,
-            )
-            Box(
-                modifier = Modifier.size(28.dp).clickable(onClick = onClose),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.Close, contentDescription = "关闭 $name", tint = V2Colors.Muted, modifier = Modifier.size(13.dp))
-            }
-        }
-        if (active) {
-            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth().height(2.dp).background(V2Colors.Ink2))
-        }
-    }
-}
-
-// =====================================================================================
-// 输出面板（半屏）
-// =====================================================================================
-
-@Composable
-private fun V2OutputSheet(
-    state: RunController.State,
-    onRun: () -> Unit,
-    onStop: () -> Unit,
-    onClear: () -> Unit,
-    onSendStdin: (String) -> Unit,
-    onOpenLocation: (path: String, line: Int) -> Unit,
-    onCollapse: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val clipboard = LocalClipboardManager.current
-    var tab by remember { mutableStateOf(0) } // 0 = 输出，1 = 问题
-    val listState = rememberLazyListState()
-    var stdin by remember { mutableStateOf("") }
-    val problems = remember(state.lines) { state.lines.filter { it.location != null } }
-
-    LaunchedEffect(state.lines.size, tab) {
-        if (state.lines.isNotEmpty()) listState.scrollToItem(state.lines.size - 1)
-    }
-
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-            .background(V2Colors.Panel),
-    ) {
-        Box(modifier = Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(V2Colors.StrokeStrong))
-        }
-        // 顶部标签：输出 / 问题 + 清空 + 复制 + 收起
-        Row(
-            modifier = Modifier.fillMaxWidth().height(44.dp).padding(start = 4.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            V2SheetTab(">_", "输出", active = tab == 0) { tab = 0 }
-            V2SheetTab("⚠", "问题", active = tab == 1) { tab = 1 }
-            Spacer(Modifier.weight(1f))
-            Text(
-                "清空",
-                color = V2Colors.Muted,
-                fontSize = 11.sp,
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(onClick = onClear).padding(horizontal = 8.dp, vertical = 6.dp),
-            )
-            Box(
-                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)).clickable {
-                    val text = state.lines.joinToString("\n") { it.text }
-                    clipboard.setText(AnnotatedString(text.ifEmpty { "（暂无输出）" }))
-                },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("⧉", color = V2Colors.Muted, fontSize = 15.sp)
-            }
-            Box(
-                modifier = Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)).clickable(onClick = onCollapse),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "收起输出", tint = V2Colors.Muted)
-            }
-        }
-        HorizontalDivider(color = V2Colors.Stroke)
-
-        if (tab == 0) {
-            if (state.lines.isEmpty()) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("还没有运行输出", color = V2Colors.Ink2, fontSize = 13.sp)
-                        Spacer(Modifier.height(6.dp))
-                        Text("点下面的「再次运行」开始编译运行。", color = V2Colors.Muted, fontSize = 11.5.sp)
-                    }
-                }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                ) {
-                    items(state.lines, key = { it.id }) { line ->
-                        val location = line.location
-                        val base = Modifier.fillMaxWidth().padding(vertical = 1.5.dp)
-                        Text(
-                            text = line.text,
-                            color = when (line.kind) {
-                                RunController.Kind.SYSTEM -> V2Colors.Faint
-                                RunController.Kind.INFO -> V2Colors.GreenSoft
-                                RunController.Kind.STDOUT -> V2Colors.Ink
-                                RunController.Kind.STDERR -> V2Colors.DangerSoft
-                            },
-                            fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace,
-                            lineHeight = 18.sp,
-                            softWrap = true,
-                            modifier = if (location != null) base.clickable { onOpenLocation(location.path, location.line) } else base,
-                        )
-                    }
-                }
-            }
-        } else {
-            if (problems.isEmpty()) {
-                Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("没有问题", color = V2Colors.Ink2, fontSize = 13.sp)
-                        Spacer(Modifier.height(6.dp))
-                        Text("编译错误会列在这里，点一条可以跳到对应代码行。", color = V2Colors.Muted, fontSize = 11.5.sp)
-                    }
-                }
-            } else {
-                LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    items(problems, key = { it.id }) { line ->
-                        val location = line.location ?: return@items
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onOpenLocation(location.path, location.line) }
-                                .padding(horizontal = 4.dp, vertical = 6.dp),
-                        ) {
-                            Text("⚠", color = V2Colors.AmberSoft, fontSize = 12.sp, modifier = Modifier.padding(top = 1.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(line.text, color = V2Colors.DangerSoft, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, lineHeight = 16.sp)
-                                Text(
-                                    text = "${location.path}:${location.line}",
-                                    color = V2Colors.Muted,
-                                    fontSize = 10.5.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 标准输入（程序运行中可用）
-        if (state.running) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(V2Colors.Bg)
-                        .border(1.dp, V2Colors.Stroke, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                ) {
-                    if (stdin.isEmpty()) Text("发送到标准输入", color = V2Colors.Faint, fontSize = 11.5.sp)
-                    BasicTextField(
-                        value = stdin,
-                        onValueChange = { stdin = it },
-                        textStyle = TextStyle(color = V2Colors.Ink, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
-                        cursorBrush = SolidColor(V2Colors.Green),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                        keyboardActions = KeyboardActions(onSend = {
-                            if (stdin.isNotEmpty()) {
-                                onSendStdin(stdin)
-                                stdin = ""
-                            }
-                        }),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Text(
-                    "发送",
-                    color = if (stdin.isEmpty()) V2Colors.Faint else V2Colors.GreenSoft,
-                    fontSize = 12.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable(enabled = stdin.isNotEmpty()) {
-                        onSendStdin(stdin)
-                        stdin = ""
-                    }.padding(horizontal = 8.dp, vertical = 8.dp),
-                )
-            }
-        }
-
-        HorizontalDivider(color = V2Colors.Stroke)
-        // 底部：运行状态 + 再次运行 / 停止
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = when {
-                        state.running -> "正在运行"
-                        state.exitCode != null -> if (state.exitCode == 0) "运行完成" else "运行出错"
-                        else -> "准备就绪"
-                    },
-                    color = when {
-                        state.running -> V2Colors.AmberSoft
-                        state.exitCode != null && state.exitCode != 0 -> V2Colors.DangerSoft
-                        else -> V2Colors.Green
-                    },
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                val detail = when {
-                    state.running -> "点「停止」可以中断程序"
-                    state.exitCode != null -> "退出码 ${state.exitCode}" + (state.elapsedMs?.let { " · 用时 %.2fs".format(it / 1000.0) } ?: "")
-                    else -> "还没有运行记录"
-                }
-                Text(detail, color = V2Colors.Muted, fontSize = 10.5.sp)
-            }
-            if (state.running) {
-                Row(
-                    modifier = Modifier
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(V2Colors.Raised)
-                        .border(1.dp, V2Colors.Stroke, RoundedCornerShape(10.dp))
-                        .clickable(onClick = onStop)
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(9.dp).clip(RoundedCornerShape(2.dp)).background(V2Colors.DangerSoft))
-                    Spacer(Modifier.width(8.dp))
-                    Text("停止", color = V2Colors.DangerSoft, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(V2Colors.Green)
-                        .clickable(onClick = onRun)
-                        .padding(horizontal = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("▶", color = V2Colors.OnGreen, fontSize = 11.sp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("再次运行", color = V2Colors.OnGreen, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun V2SheetTab(icon: String, label: String, active: Boolean, onClick: () -> Unit) {
-    Box(modifier = Modifier.fillMaxHeight().clickable(onClick = onClick)) {
-        Row(
-            modifier = Modifier.fillMaxHeight().padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(icon, color = if (active) V2Colors.GreenSoft else V2Colors.Muted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-            Spacer(Modifier.width(6.dp))
-            Text(label, color = if (active) V2Colors.Ink else V2Colors.Muted, fontSize = 12.5.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal)
-        }
-        if (active) {
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(V2Colors.Green))
-        }
-    }
-}
-
-// =====================================================================================
-// 项目文件面板
-// =====================================================================================
-
-private data class V2TreeNode(val entry: ProjectEntry, val children: List<V2TreeNode>)
-private data class V2TreeRow(val entry: ProjectEntry, val depth: Int, val expanded: Boolean)
-private sealed interface TreeDialog {
-    data class NewEntry(val parentDir: String?, val directory: Boolean) : TreeDialog
-    data class Rename(val entry: ProjectEntry) : TreeDialog
-    data class Delete(val entry: ProjectEntry) : TreeDialog
-}
-
-private fun v2BuildTree(entries: List<ProjectEntry>): List<V2TreeNode> {
-    val byParent = entries.groupBy { it.path.substringBeforeLast('/', "") }
-    fun build(parent: String): List<V2TreeNode> =
-        byParent[parent].orEmpty().sortedWith(compareBy({ !it.isDirectory }, { it.name })).map { entry ->
-            V2TreeNode(entry, if (entry.isDirectory) build(entry.path) else emptyList())
-        }
-    return build("")
-}
-
-private fun v2VisibleRows(nodes: List<V2TreeNode>, expanded: Map<String, Boolean>, depth: Int = 0, out: MutableList<V2TreeRow> = mutableListOf()): List<V2TreeRow> {
-    nodes.forEach { node ->
-        val isOpen = expanded[node.entry.path] ?: true
-        out += V2TreeRow(node.entry, depth, isOpen)
-        if (node.entry.isDirectory && isOpen) v2VisibleRows(node.children, expanded, depth + 1, out)
-    }
-    return out
-}
-
-@Composable
-private fun V2FileSheet(
-    entries: List<ProjectEntry>,
-    activePath: String?,
-    onOpen: (String) -> Unit,
-    onNewEntry: (String?, Boolean) -> Unit,
-    onRename: (ProjectEntry) -> Unit,
-    onDelete: (ProjectEntry) -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    var expanded by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
-    var menuPath by remember { mutableStateOf<String?>(null) }
-    val rows = remember(entries, expanded) { v2VisibleRows(v2BuildTree(entries), expanded) }
-
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
-            .background(V2Colors.Panel),
-    ) {
-        Box(modifier = Modifier.fillMaxWidth().height(18.dp), contentAlignment = Alignment.Center) {
-            Box(Modifier.width(36.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(V2Colors.StrokeStrong))
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().height(44.dp).padding(start = 14.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("项目文件", color = V2Colors.Ink, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.width(10.dp))
-            Text(
-                "＋ 新建文件",
-                color = V2Colors.GreenSoft,
-                fontSize = 12.sp,
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { onNewEntry(null, false) }.padding(horizontal = 6.dp, vertical = 6.dp),
-            )
-            Text(
-                "＋ 新建目录",
-                color = V2Colors.GreenSoft,
-                fontSize = 12.sp,
-                modifier = Modifier.clip(RoundedCornerShape(6.dp)).clickable { onNewEntry(null, true) }.padding(horizontal = 6.dp, vertical = 6.dp),
-            )
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = onClose, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "关闭项目文件", tint = V2Colors.Muted, modifier = Modifier.size(18.dp))
-            }
-        }
-        HorizontalDivider(color = V2Colors.Stroke)
-        if (rows.isEmpty()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Text("项目里还没有文件，点上面的「新建文件」开始。", color = V2Colors.Muted, fontSize = 12.sp)
-            }
-        } else {
-            LazyColumn(modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp)) {
-                items(rows, key = { it.entry.path }) { row ->
-                    val entry = row.entry
-                    val active = entry.path == activePath
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(if (active) V2Colors.SelectBg else Color.Transparent)
-                            .clickable {
-                                if (entry.isDirectory) {
-                                    expanded = expanded + (entry.path to !(row.expanded))
-                                } else {
-                                    onOpen(entry.path)
-                                }
-                            }
-                            .padding(start = (10 + row.depth * 14).dp, end = 4.dp, top = 7.dp, bottom = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        if (entry.isDirectory) {
-                            Icon(
-                                if (row.expanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = V2Colors.Muted,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        } else {
-                            Spacer(Modifier.width(16.dp))
-                        }
-                        Text(
-                            text = entry.name,
-                            color = if (active) V2Colors.GreenSoft else if (entry.isDirectory) V2Colors.Ink2 else V2Colors.Ink,
-                            fontSize = 12.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Box {
-                            Box(
-                                modifier = Modifier.size(30.dp).clip(RoundedCornerShape(6.dp)).clickable { menuPath = entry.path },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "文件操作", tint = V2Colors.Muted, modifier = Modifier.size(16.dp))
-                            }
-                            DropdownMenu(
-                                expanded = menuPath == entry.path,
-                                onDismissRequest = { menuPath = null },
-                                containerColor = V2Colors.Raised,
-                            ) {
-                                if (entry.isDirectory) {
-                                    DropdownMenuItem(text = { Text("在此新建文件", fontSize = 12.sp, color = V2Colors.Ink) }, onClick = { menuPath = null; onNewEntry(entry.path, false) })
-                                    DropdownMenuItem(text = { Text("在此新建目录", fontSize = 12.sp, color = V2Colors.Ink) }, onClick = { menuPath = null; onNewEntry(entry.path, true) })
-                                }
-                                DropdownMenuItem(text = { Text("重命名", fontSize = 12.sp, color = V2Colors.Ink) }, onClick = { menuPath = null; onRename(entry) })
-                                DropdownMenuItem(text = { Text("删除", fontSize = 12.sp, color = V2Colors.DangerSoft) }, onClick = { menuPath = null; onDelete(entry) })
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// =====================================================================================
-// 对话框
-// =====================================================================================
-
-@Composable
-private fun v2TextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = V2Colors.Ink,
-    unfocusedTextColor = V2Colors.Ink,
-    focusedBorderColor = V2Colors.Green,
-    unfocusedBorderColor = V2Colors.StrokeStrong,
-    cursorColor = V2Colors.Green,
-    focusedContainerColor = V2Colors.Bg,
-    unfocusedContainerColor = V2Colors.Bg,
-)
-
-@Composable
-private fun V2DialogShell(
-    title: String,
-    onDismiss: () -> Unit,
-    confirmLabel: String,
-    confirmEnabled: Boolean = true,
-    onConfirm: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = V2Colors.Raised,
-        title = { Text(title, color = V2Colors.Ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) },
-        text = { Column(modifier = Modifier.verticalScroll(rememberScrollState())) { content() } },
-        confirmButton = {
-            TextButton(onClick = onConfirm, enabled = confirmEnabled) {
-                Text(confirmLabel, color = if (confirmEnabled) V2Colors.GreenSoft else V2Colors.Faint)
-            }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消", color = V2Colors.Muted) } },
-    )
-}
-
-@Composable
-private fun V2NameDialog(
-    title: String,
-    initial: String,
-    confirmLabel: String,
-    description: String,
+private fun ConditionBreakpointDialog(
+    line: Int,
+    input: String,
+    onInputChange: (String) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit,
 ) {
-    var value by remember(initial) { mutableStateOf(initial) }
-    V2DialogShell(title, onDismiss, confirmLabel, confirmEnabled = value.isNotBlank(), onConfirm = { onConfirm(value) }) {
-        OutlinedTextField(
-            value = value,
-            onValueChange = { value = it },
-            singleLine = true,
-            colors = v2TextFieldColors(),
-            textStyle = TextStyle(color = V2Colors.Ink, fontSize = 14.sp, fontFamily = FontFamily.Monospace),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(description, color = V2Colors.Muted, fontSize = 11.sp)
-    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = V2Colors.Panel,
+        title = {
+            Text("条件断点（第 $line 行）", color = V2Colors.Ink, fontSize = 15.sp)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "留空表示普通断点（每次命中都停）。",
+                    color = V2Colors.Muted,
+                    fontSize = 12.sp,
+                )
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = onInputChange,
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = {
+                        Text("例如：name == \"Bob\"", color = V2Colors.Muted, fontSize = 12.sp)
+                    },
+                    textStyle = TextStyle(
+                        color = V2Colors.Ink,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.sp,
+                    ),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(input.trim()) }) {
+                Text("确定", color = V2Colors.Green, fontSize = 13.sp)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = V2Colors.Muted, fontSize = 13.sp)
+            }
+        },
+    )
 }
-
+/** 跳到行：IDEA 的 Ctrl+G 简化版，行号从 1 开始，越界会夹到最后一行的行首。 */
 @Composable
-private fun V2ConfirmDialog(title: String, message: String, confirmLabel: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    V2DialogShell(title, onDismiss, confirmLabel, onConfirm = onConfirm) {
-        Text(message, color = V2Colors.Ink2, fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun V2RunSettingsDialog(
-    entryFile: String,
-    runArgs: String,
+private fun GoToLineDialog(
+    input: String,
+    maxLine: Int,
+    onInputChange: (String) -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (String, String) -> Unit,
+    onGo: (Int) -> Unit,
 ) {
-    var entry by remember { mutableStateOf(entryFile) }
-    var args by remember { mutableStateOf(runArgs) }
-    V2DialogShell("运行配置", onDismiss, "保存", onConfirm = { onConfirm(entry.trim(), args) }) {
-        Text("入口文件（留空使用默认）", color = V2Colors.Muted, fontSize = 11.sp)
-        Spacer(Modifier.height(4.dp))
-        OutlinedTextField(
-            value = entry,
-            onValueChange = { entry = it },
-            singleLine = true,
-            colors = v2TextFieldColors(),
-            textStyle = TextStyle(color = V2Colors.Ink, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(10.dp))
-        Text("命令行参数（用空格分隔）", color = V2Colors.Muted, fontSize = 11.sp)
-        Spacer(Modifier.height(4.dp))
-        OutlinedTextField(
-            value = args,
-            onValueChange = { args = it },
-            singleLine = true,
-            colors = v2TextFieldColors(),
-            textStyle = TextStyle(color = V2Colors.Ink, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
+    val line = input.trim().toIntOrNull()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = V2Colors.Panel,
+        title = {
+            Text("跳到行", color = V2Colors.Ink, fontSize = 15.sp)
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = onInputChange,
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = V2Colors.Ink,
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = {
+                        Text("1 - $maxLine", color = V2Colors.Muted, fontSize = 13.sp)
+                    },
+                )
+                Text(
+                    text = if (line != null && line in 1..maxLine) "第 $line 行" else "输入 1 到 $maxLine 之间的行号",
+                    color = if (line != null && line in 1..maxLine) V2Colors.Green else V2Colors.Muted,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (line != null && line in 1..maxLine) onGo(line) },
+                enabled = line != null && line in 1..maxLine,
+            ) {
+                Text("跳转", color = V2Colors.Green)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消", color = V2Colors.Muted)
+            }
+        },
+    )
 }
 
+/** 查找引用结果：IDEA 里是一个底部列表，这里先用对话框，点一行就跳过去。 */
 @Composable
-private fun V2GoToLineDialog(input: String, maxLine: Int, onInputChange: (String) -> Unit, onDismiss: () -> Unit, onGo: (Int) -> Unit) {
-    val line = input.toIntOrNull()
-    val valid = line != null && line in 1..maxLine.coerceAtLeast(1)
-    V2DialogShell("跳转到行", onDismiss, "跳转", confirmEnabled = valid, onConfirm = { line?.let(onGo) }) {
-        OutlinedTextField(
-            value = input,
-            onValueChange = { text -> onInputChange(text.filter { it.isDigit() }.take(6)) },
-            singleLine = true,
-            colors = v2TextFieldColors(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { if (valid) line?.let(onGo) }),
-            placeholder = { Text("1 - $maxLine", color = V2Colors.Faint, fontSize = 13.sp) },
-            textStyle = TextStyle(color = V2Colors.Ink, fontSize = 14.sp, fontFamily = FontFamily.Monospace),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(8.dp))
-        Text("输入 1 到 $maxLine 之间的行号", color = V2Colors.Muted, fontSize = 11.sp)
-    }
+private fun ReferencesDialog(
+    hits: List<LspLocation>,
+    onDismiss: () -> Unit,
+    onPick: (LspLocation) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = V2Colors.Panel,
+        title = {
+            Text("引用（${hits.size} 处）", color = V2Colors.Ink, fontSize = 15.sp)
+        },
+        text = {
+            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                items(hits) { hit ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onPick(hit) }
+                            .padding(vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = "${hit.path}:${hit.line + 1}:${hit.character + 1}",
+                            color = V2Colors.Ink,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
 }
 
+/**
+ * 在项目中查找：纯文本、大小写不敏感，扫的是项目目录下的真实文件（见 ViewModel.searchInProject）。
+ *
+ * 和「查找引用」的区别：那个依赖语言服务器、只认符号；这个不依赖任何外部进程。
+ */
 @Composable
-private fun V2ConditionDialog(line: Int, input: String, onInputChange: (String) -> Unit, onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
-    V2DialogShell("条件断点（第 $line 行）", onDismiss, "确定", onConfirm = { onConfirm(input.trim()) }) {
-        Text("留空表示普通断点（每次命中都停）。", color = V2Colors.Muted, fontSize = 11.sp)
-        Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = input,
-            onValueChange = onInputChange,
-            singleLine = true,
-            colors = v2TextFieldColors(),
-            placeholder = { Text("例如：sum > 10", color = V2Colors.Faint, fontSize = 12.sp) },
-            textStyle = TextStyle(color = V2Colors.Ink, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
-            modifier = Modifier.fillMaxWidth(),
-        )
-    }
-}
-
-@Composable
-private fun V2ReferencesDialog(hits: List<LspLocation>, onDismiss: () -> Unit, onPick: (LspLocation) -> Unit) {
-    V2DialogShell("引用（${hits.size} 处）", onDismiss, "关闭", onConfirm = onDismiss) {
-        hits.take(200).forEach { hit ->
-            Text(
-                text = "${hit.path.substringAfterLast('/')}:${hit.line + 1}:${hit.character + 1}",
-                color = V2Colors.Ink,
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { onPick(hit) }.padding(vertical = 6.dp),
-            )
-        }
-        if (hits.size > 200) {
-            Text("只显示前 200 处，共 ${hits.size} 处。", color = V2Colors.Muted, fontSize = 11.sp)
-        }
-    }
-}
-
-@Composable
-private fun V2SearchDialog(
+private fun SearchInProjectDialog(
     query: String,
     running: Boolean,
     hits: List<ProjectSearchHit>?,
@@ -1421,42 +753,715 @@ private fun V2SearchDialog(
     onDismiss: () -> Unit,
     onPick: (ProjectSearchHit) -> Unit,
 ) {
-    V2DialogShell("在项目中查找", onDismiss, "查找", confirmEnabled = query.isNotBlank() && !running, onConfirm = onSearch) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            colors = v2TextFieldColors(),
-            textStyle = TextStyle(color = V2Colors.Ink, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { if (query.isNotBlank() && !running) onSearch() }),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(8.dp))
-        if (running) {
-            Text("查找中…", color = V2Colors.Muted, fontSize = 11.sp)
-        } else if (hits != null) {
-            Text("${hits.size} 处匹配", color = if (hits.isEmpty()) V2Colors.Muted else V2Colors.GreenSoft, fontSize = 11.sp)
-            Spacer(Modifier.height(4.dp))
-            hits.take(100).forEach { hit ->
-                Column(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(6.dp)).clickable { onPick(hit) }.padding(vertical = 5.dp),
-                ) {
-                    Text("${hit.path}:${hit.line + 1}", color = V2Colors.GreenSoft, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                    Text(hit.preview.trim(), color = V2Colors.Ink2, fontSize = 11.5.sp, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = V2Colors.Panel,
+        title = {
+            Text("在项目中查找", color = V2Colors.Ink, fontSize = 15.sp)
+        },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    placeholder = { Text("要查找的文本", color = V2Colors.Muted, fontSize = 13.sp) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                when {
+                    running -> Text("搜索中…", color = V2Colors.Muted, fontSize = 12.sp)
+                    hits == null -> Text(
+                        "输入内容后点「查找」。会跳过 build 目录与二进制文件。",
+                        color = V2Colors.Muted,
+                        fontSize = 12.sp,
+                    )
+                    hits.isEmpty() -> Text("没有匹配", color = V2Colors.AmberSoft, fontSize = 12.sp)
+                    else -> Text("${hits.size} 处匹配", color = V2Colors.Green, fontSize = 12.sp)
+                }
+                if (hits != null && hits.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
+                        items(hits) { hit ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPick(hit) }
+                                    .padding(vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = "${hit.path}:${hit.line + 1}",
+                                    color = V2Colors.GreenSoft,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                )
+                                Text(
+                                    text = hit.preview,
+                                    color = V2Colors.Ink,
+                                    fontSize = 12.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
             }
-            if (hits.size > 100) Text("只显示前 100 处，共 ${hits.size} 处。", color = V2Colors.Muted, fontSize = 11.sp)
+        },
+        confirmButton = {
+            TextButton(onClick = onSearch) { Text("查找") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
+}
+
+/** 运行配置：入口文件 + 命令行参数（IDEA 的 Run Configuration 简化版）。 */
+@Composable
+private fun RunSettingsDialog(
+    project: Project?,
+    onDismiss: () -> Unit,
+    onConfirm: (String, String) -> Unit,
+) {
+    var entryFile by remember(project) { mutableStateOf(project?.entryFile.orEmpty()) }
+    var runArgs by remember(project) { mutableStateOf(project?.runArgs.orEmpty()) }
+    val defaultEntry = project?.language?.sourceFileName ?: "Main.java"
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = V2Colors.Panel,
+        title = { Text("运行配置", color = V2Colors.Ink, fontSize = 15.sp) },
+        text = {
+            Column {
+                Text(
+                    "入口文件（留空使用 $defaultEntry）",
+                    color = V2Colors.Muted,
+                    fontSize = 11.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = entryFile,
+                    onValueChange = { entryFile = it },
+                    singleLine = true,
+                    placeholder = { Text(defaultEntry, fontSize = 12.sp, color = V2Colors.Muted) },
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = V2Colors.Ink,
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(12.dp))
+                Text("命令行参数（用空格分隔）", color = V2Colors.Muted, fontSize = 11.sp)
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = runArgs,
+                    onValueChange = { runArgs = it },
+                    singleLine = true,
+                    placeholder = { Text("例如：--name demo -v", fontSize = 12.sp, color = V2Colors.Muted) },
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = V2Colors.Ink,
+                        fontSize = 13.sp,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(entryFile, runArgs) }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun ProjectToolbar(
+    project: Project?,
+    dirty: Boolean,
+    running: Boolean,
+    consoleVisible: Boolean,
+    onBack: () -> Unit,
+    onSave: () -> Unit,
+    onRun: () -> Unit,
+    onToggleConsole: () -> Unit,
+    onToggleFind: () -> Unit,
+    breakpointHere: Boolean,
+    showMenu: Boolean,
+    onMenuClick: () -> Unit,
+    onDismissMenu: () -> Unit,
+    onExport: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onComplete: () -> Unit,
+    debugVisible: Boolean,
+    onToggleDebug: () -> Unit,
+    onToggleBreakpoint: () -> Unit,
+    onToggleConditionBreakpoint: () -> Unit,
+    onGotoDefinition: () -> Unit,
+    onFindReferences: () -> Unit,
+    onSearchInProject: () -> Unit,
+    onGoToLine: () -> Unit,
+    treeVisible: Boolean,
+    onToggleTree: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .background(V2Colors.Panel),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onBack, modifier = Modifier.width(40.dp)) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = V2Colors.Ink)
+        }
+        Text(
+            text = project?.name ?: "项目",
+            color = V2Colors.Ink,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(end = 8.dp),
+        )
+        project?.language?.let { LanguageBadge(it) }
+        Spacer(Modifier.weight(1f))
+        IconButton(onClick = onToggleTree, modifier = Modifier.width(36.dp)) {
+            Icon(
+                Icons.Default.Menu,
+                contentDescription = if (treeVisible) "收起项目树" else "展开项目树",
+                tint = if (treeVisible) V2Colors.Green else V2Colors.Muted,
+            )
+        }
+        TextButton(onClick = onSave, enabled = dirty) {
+            Text(if (dirty) "保存 *" else "已保存", fontSize = 12.sp)
+        }
+        IconButton(onClick = onRun, enabled = !running) {
+            Icon(
+                Icons.Default.PlayArrow,
+                contentDescription = "运行",
+                tint = if (running) V2Colors.Muted else V2Colors.Green,
+            )
+        }
+        // 断点按钮：点一下在当前行加/取消断点，编辑器行号旁边会出现红点。
+        IconButton(onClick = onToggleBreakpoint, modifier = Modifier.width(36.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(13.dp)
+                    .background(
+                        if (breakpointHere) BreakpointRed else Color.Transparent,
+                        CircleShape,
+                    )
+                    .border(1.5.dp, BreakpointRed, CircleShape),
+            )
+        }
+        // 调试按钮（原搜索按钮位置）：开关调试面板。
+        IconButton(onClick = onToggleDebug, modifier = Modifier.width(36.dp)) {
+            Icon(
+                BugReportIcon,
+                contentDescription = "调试",
+                tint = if (debugVisible) V2Colors.Green else V2Colors.Muted,
+            )
+        }
+        IconButton(onClick = onToggleConsole) {
+            Icon(
+                if (consoleVisible) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp,
+                contentDescription = "控制台",
+                tint = if (consoleVisible) V2Colors.Green else V2Colors.Muted,
+            )
+        }
+        Box {
+            IconButton(onClick = onMenuClick, modifier = Modifier.width(36.dp)) {
+                Icon(Icons.Default.MoreVert, contentDescription = "更多", tint = V2Colors.Muted)
+            }
+            DropdownMenu(
+                expanded = showMenu,
+                onDismissRequest = onDismissMenu,
+                containerColor = V2Colors.Panel,
+            ) {
+                DropdownMenuItem(
+                    text = { Text("运行配置…", color = V2Colors.Ink, fontSize = 13.sp) },
+                    onClick = onOpenSettings,
+                )
+                DropdownMenuItem(
+                    text = { Text("查找 / 替换（当前文件）", color = V2Colors.Ink, fontSize = 13.sp) },
+                    onClick = onToggleFind,
+                )
+                DropdownMenuItem(
+                    text = { Text("切换断点（当前行）", color = V2Colors.Ink, fontSize = 13.sp) },
+                    onClick = onToggleBreakpoint,
+                )
+                DropdownMenuItem(
+                    text = { Text("条件断点（当前行）…", color = V2Colors.Ink, fontSize = 13.sp) },
+                    onClick = onToggleConditionBreakpoint,
+                )
+                DropdownMenuItem(
+                    text = { Text("跳转到定义", color = V2Colors.Ink, fontSize = 13.sp) },
+                    onClick = onGotoDefinition,
+                )
+                DropdownMenuItem(
+                    text = { Text("查找引用", color = V2Colors.Ink, fontSize = 13.sp) },
+                    onClick = onFindReferences,
+                )
+                DropdownMenuItem(
+                    text = { Text("手动触发补全", color = V2Colors.Ink, fontSize = 13.sp) },
+                    onClick = onComplete,
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            if (debugVisible) "隐藏调试面板" else "显示调试面板",
+                            color = V2Colors.Ink,
+                            fontSize = 13.sp,
+                        )
+                    },
+                    onClick = onToggleDebug,
+                )
+                DropdownMenuItem(
+                    text = { Text("跳到行…", color = V2Colors.Ink, fontSize = 13.sp) },
+                    onClick = onGoToLine,
+                )
+                DropdownMenuItem(
+                    text = { Text("在项目中查找…", color = V2Colors.Ink, fontSize = 13.sp) },
+                    onClick = onSearchInProject,
+                )
+                DropdownMenuItem(
+                    text = { Text("导出项目为 zip", color = V2Colors.Ink, fontSize = 13.sp) },
+                    onClick = onExport,
+                )
+            }
         }
     }
 }
 
-// =====================================================================================
-// 小工具
-// =====================================================================================
+@Composable
+private fun LanguageBadge(language: ProjectLanguage) {
+    Box(
+        modifier = Modifier
+            .background(V2Colors.Raised)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = language.displayName,
+            color = V2Colors.Muted,
+            fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
+}
 
-private suspend fun <T> withContextIO(block: () -> T): T? =
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching(block).getOrNull() }
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun FileTreePane(
+    entries: List<ProjectEntry>,
+    activePath: String?,
+    modifier: Modifier = Modifier,
+    onOpenFile: (String) -> Unit,
+    onNewEntry: (parentDir: String?, directory: Boolean) -> Unit,
+    onRename: (ProjectEntry) -> Unit,
+    onDelete: (ProjectEntry) -> Unit,
+) {
+    var headerMenu by remember { mutableStateOf(false) }
+    var menuPath by remember { mutableStateOf<String?>(null) }
+
+    Column(modifier = modifier.background(V2Colors.Panel)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "项目",
+                color = V2Colors.Muted,
+                fontSize = 10.sp,
+            )
+            Spacer(Modifier.weight(1f))
+            Box {
+                IconButton(
+                    onClick = { headerMenu = true },
+                    modifier = Modifier.width(28.dp).height(28.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Add,
+                        contentDescription = "新建",
+                        tint = V2Colors.Muted,
+                        modifier = Modifier.width(16.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = headerMenu,
+                    onDismissRequest = { headerMenu = false },
+                    containerColor = V2Colors.Panel,
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("新建文件", fontSize = 12.sp) },
+                        onClick = { headerMenu = false; onNewEntry(null, false) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("新建目录", fontSize = 12.sp) },
+                        onClick = { headerMenu = false; onNewEntry(null, true) },
+                    )
+                }
+            }
+        }
+        val tree = remember(entries) { buildTree(entries) }
+        val expanded = remember { mutableStateMapOf<String, Boolean>() }
+        LaunchedEffect(entries) {
+            tree.filter { it.entry.isDirectory }.forEach { node ->
+                if (!expanded.containsKey(node.entry.path)) expanded[node.entry.path] = true
+            }
+        }
+        val rows = visibleTreeRows(tree, expanded)
+        Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+            rows.forEach { row ->
+                val entry = row.entry
+                val selected = entry.path == activePath
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(if (selected) V2Colors.SelectBg else Color.Transparent)
+                            .combinedClickable(
+                                onClick = {
+                                    if (entry.isDirectory) {
+                                        expanded[entry.path] = !(expanded[entry.path] ?: false)
+                                    } else {
+                                        onOpenFile(entry.path)
+                                    }
+                                },
+                                onLongClick = { menuPath = entry.path },
+                            )
+                            .padding(start = (6 + row.depth * 12).dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = when {
+                                !entry.isDirectory -> "  "
+                                row.expanded -> "▾ "
+                                else -> "▸ "
+                            },
+                            color = V2Colors.Muted,
+                            fontSize = 11.sp,
+                        )
+                        Text(
+                            text = entry.name,
+                            color = if (entry.isDirectory) V2Colors.AmberSoft else V2Colors.Ink,
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = menuPath == entry.path,
+                        onDismissRequest = { menuPath = null },
+                        containerColor = V2Colors.Panel,
+                    ) {
+                        if (entry.isDirectory) {
+                            DropdownMenuItem(
+                                text = { Text("在此新建文件", fontSize = 12.sp) },
+                                onClick = {
+                                    menuPath = null
+                                    onNewEntry(entry.path, false)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("在此新建目录", fontSize = 12.sp) },
+                                onClick = {
+                                    menuPath = null
+                                    onNewEntry(entry.path, true)
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("重命名", fontSize = 12.sp) },
+                            onClick = {
+                                menuPath = null
+                                onRename(entry)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("删除", fontSize = 12.sp, color = V2Colors.DangerSoft) },
+                            onClick = {
+                                menuPath = null
+                                onDelete(entry)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 文件树的节点（目录包含子节点）。 */
+private data class TreeNode(val entry: ProjectEntry, val children: List<TreeNode>)
+
+/** 树中的一行：带缩进层级与展开状态。 */
+private data class TreeRowData(val entry: ProjectEntry, val depth: Int, val expanded: Boolean)
+
+/** 把扁平的文件列表还原成树（父路径前缀匹配）。 */
+private fun buildTree(entries: List<ProjectEntry>): List<TreeNode> {
+    val byParent = entries.groupBy { it.path.substringBeforeLast('/', "") }
+    fun build(parent: String): List<TreeNode> =
+        byParent[parent].orEmpty().map { entry ->
+            TreeNode(entry, if (entry.isDirectory) build(entry.path) else emptyList())
+        }
+    return build("")
+}
+
+/** 按展开状态把树压平，得到要显示的行。 */
+private fun visibleTreeRows(
+    nodes: List<TreeNode>,
+    expanded: Map<String, Boolean>,
+    depth: Int = 0,
+    out: MutableList<TreeRowData> = mutableListOf(),
+): List<TreeRowData> {
+    nodes.forEach { node ->
+        val isOpen = expanded[node.entry.path] == true
+        out += TreeRowData(node.entry, depth, isOpen)
+        if (node.entry.isDirectory && isOpen) visibleTreeRows(node.children, expanded, depth + 1, out)
+    }
+    return out
+}
+
+/** 文件树弹窗的四种形态。 */
+private sealed interface TreeDialog {
+    data class NewEntry(val parentDir: String?, val directory: Boolean) : TreeDialog
+    data class Rename(val entry: ProjectEntry) : TreeDialog
+    data class Delete(val entry: ProjectEntry) : TreeDialog
+}
+
+@Composable
+private fun NameDialog(
+    title: String,
+    initial: String,
+    confirmLabel: String,
+    description: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var value by remember(initial) { mutableStateOf(initial) }
+    val focusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = V2Colors.Panel,
+        title = { Text(title, color = V2Colors.Ink, fontSize = 15.sp) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = V2Colors.Ink,
+                        fontSize = 14.sp,
+                        fontFamily = FontFamily.Monospace,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(description, color = V2Colors.Muted, fontSize = 11.sp)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(value) }, enabled = value.isNotBlank()) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun TabStrip(
+    openFiles: List<OpenFile>,
+    activePath: String?,
+    onSelect: (String) -> Unit,
+    onClose: (String) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .background(V2Colors.Bg)
+            .horizontalScroll(rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        openFiles.forEach { file ->
+            val selected = file.path == activePath
+            Row(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .background(if (selected) V2Colors.Bg else V2Colors.Panel)
+                    .clickable { onSelect(file.path) }
+                    .padding(start = 10.dp, end = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (file.dirty) file.name + " *" else file.name,
+                    color = if (selected) V2Colors.Ink else V2Colors.Muted,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                )
+                IconButton(
+                    onClick = { onClose(file.path) },
+                    modifier = Modifier.width(26.dp).height(26.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "关闭",
+                        tint = V2Colors.Muted,
+                        modifier = Modifier.width(13.dp),
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .fillMaxHeight()
+                    .background(V2Colors.Stroke),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyEditorHint() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("选择左侧文件开始编辑", color = V2Colors.Muted, fontSize = 13.sp)
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "自动保存 · 语法高亮 · 断点调试（开发中）",
+                color = V2Colors.Muted,
+                fontSize = 11.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatusBar(
+    project: Project?,
+    activeFile: OpenFile?,
+    cursorLine: Int,
+    cursorColumn: Int,
+    lspStatus: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .background(V2Colors.Panel)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = project?.language?.displayName ?: "",
+            color = V2Colors.Muted,
+            fontSize = 10.sp,
+        )
+        Text(
+            text = activeFile?.path ?: "",
+            color = V2Colors.Muted,
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            text = lspStatus,
+            color = if (lspStatus.contains("：") && lspStatus.substringAfter("：").startsWith("缺少")) {
+                V2Colors.AmberSoft
+            } else {
+                V2Colors.Muted
+            },
+            fontSize = 10.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (activeFile != null) {
+            Text(
+                text = "行 ${cursorLine + 1}, 列 ${cursorColumn + 1}",
+                color = V2Colors.Muted,
+                fontSize = 10.sp,
+            )
+        }
+        Text(
+            text = when {
+                activeFile == null -> ""
+                activeFile.dirty -> "未保存"
+                else -> "已保存"
+            },
+            color = if (activeFile?.dirty == true) V2Colors.AmberSoft else V2Colors.Muted,
+            fontSize = 10.sp,
+        )
+    }
+}
+
+private val BreakpointRed = Color(0xFFF04C4C)
+
+/** Material "bug_report" 图标（material-icons-core 里没有，这里用 Path 自己建一个）。 */
+private val BugReportIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "BugReport",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).addPath(
+        pathData = PathParser().parsePathString(
+            "M20,8h-2.81c-0.45,-0.78 -1.07,-1.45 -1.82,-1.96L17,4.41 15.59,3l-2.17,2.17" +
+                "C12.96,5.06 12.49,5 12,5c-0.49,0 -0.96,0.06 -1.41,0.17L8.41,3 7,4.41l1.62,1.63" +
+                "C7.88,6.55 7.26,7.22 6.81,8H4v2h2.09c-0.05,0.33 -0.09,0.66 -0.09,1v1H4v2h2v1" +
+                "c0,0.34 0.04,0.67 0.09,1H4v2h2.81c1.04,1.79 2.97,3 5.19,3s4.15,-1.21 5.19,-3H20v-2" +
+                "h-2.09c0.05,-0.33 0.09,-0.66 0.09,-1v-1h2v-2h-2v-1c0,-0.34 -0.04,-0.67 -0.09,-1H20V8z" +
+                "M14,16h-4v-2h4v2zM14,12h-4v-2h4v2z",
+        ).toNodes(),
+        fill = SolidColor(Color.Black),
+    ).build()
+}
 
 private fun sameFilePath(a: String, b: String): Boolean =
-    runCatching { File(a).canonicalPath == File(b).canonicalPath }.getOrDefault(a == b)
+    java.io.File(a).normalize().absolutePath == java.io.File(b).normalize().absolutePath
+
+/**
+ * 新版界面（V2 配色）的项目工作区。
+ *
+ * 布局与旧版 ProjectScreen 完全一致（位置、按钮、面板、菜单都不变），
+ * 只是把颜色换成 V2 配色，并把底部面板换成 V2 配色的 ConsolePanelV2 / DebugPanelV2。
+ * 包一层 MaterialTheme，让 TextButton、OutlinedTextField 等默认主色也跟着 V2 走。
+ */
+@Composable
+fun V2ProjectScreen(
+    viewModel: ProjectFilesViewModel,
+    runController: RunController,
+    debugViewModel: DebugViewModel,
+    preferences: EditorPreferences = EditorPreferences(),
+    onBack: () -> Unit,
+) {
+    MaterialTheme(
+        colorScheme = MaterialTheme.colorScheme.copy(
+            primary = V2Colors.Green,
+            onPrimary = V2Colors.OnGreen,
+            secondary = V2Colors.Green,
+            onSecondary = V2Colors.OnGreen,
+            background = V2Colors.Bg,
+            onBackground = V2Colors.Ink,
+            surface = V2Colors.Panel,
+            onSurface = V2Colors.Ink,
+            surfaceVariant = V2Colors.Raised,
+            onSurfaceVariant = V2Colors.Ink2,
+            outline = V2Colors.Stroke,
+            outlineVariant = V2Colors.Stroke,
+            error = V2Colors.DangerSoft,
+        ),
+    ) {
+        ProjectScreenBody(viewModel, runController, debugViewModel, preferences, onBack)
+    }
+}
