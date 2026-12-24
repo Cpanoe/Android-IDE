@@ -12,6 +12,13 @@ data class EditorPreferences(
     val tabWidth: Int = 4,
     val wordWrap: Boolean = false,
     val showLineNumbers: Boolean = true,
+    /**
+     * 是否使用旧版界面（IDEA 配色）。
+     *
+     * 默认 false = 新版界面。设置里的「切换旧版 UI / 切换新版 UI」改的就是这一项，
+     * 改完立即生效并写进 SharedPreferences，下次启动仍然是上次选的界面。
+     */
+    val legacyUi: Boolean = false,
 ) {
     companion object {
         val FONT_SIZE_RANGE = 10f..24f
@@ -32,6 +39,7 @@ class SettingsRepository(context: Context) {
         tabWidth = prefs.getInt(KEY_TAB_WIDTH, 4).takeIf { it in EditorPreferences.TAB_WIDTH_OPTIONS } ?: 4,
         wordWrap = prefs.getBoolean(KEY_WORD_WRAP, false),
         showLineNumbers = prefs.getBoolean(KEY_LINE_NUMBERS, true),
+        legacyUi = prefs.getBoolean(KEY_LEGACY_UI, false),
     )
 
     fun save(preferences: EditorPreferences) {
@@ -40,6 +48,7 @@ class SettingsRepository(context: Context) {
             .putInt(KEY_TAB_WIDTH, preferences.tabWidth)
             .putBoolean(KEY_WORD_WRAP, preferences.wordWrap)
             .putBoolean(KEY_LINE_NUMBERS, preferences.showLineNumbers)
+            .putBoolean(KEY_LEGACY_UI, preferences.legacyUi)
             .apply()
     }
 
@@ -48,5 +57,6 @@ class SettingsRepository(context: Context) {
         const val KEY_TAB_WIDTH = "tabWidth"
         const val KEY_WORD_WRAP = "wordWrap"
         const val KEY_LINE_NUMBERS = "lineNumbers"
+        const val KEY_LEGACY_UI = "legacyUi"
     }
 }

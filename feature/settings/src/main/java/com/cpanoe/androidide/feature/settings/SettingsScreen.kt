@@ -1,5 +1,6 @@
 package com.cpanoe.androidide.feature.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -40,6 +42,10 @@ fun SettingsScreen(
     preferences: EditorPreferences,
     onChange: (EditorPreferences) -> Unit,
     onBack: () -> Unit,
+    /** 当前是不是旧版界面：决定切换按钮显示「切换新版 UI」还是「切换旧版 UI」。 */
+    legacyUi: Boolean = true,
+    /** 点击切换界面风格（新版 / 旧版）。为 null 时不显示这一项。 */
+    onToggleUi: (() -> Unit)? = null,
 ) {
     Column(Modifier.fillMaxSize().background(IdeaColors.Background)) {
         Row(
@@ -117,6 +123,27 @@ fun SettingsScreen(
                 fontFamily = FontFamily.Monospace,
                 lineHeight = 18.sp,
             )
+
+            if (onToggleUi != null) {
+                Spacer(Modifier.height(20.dp))
+                SectionTitle("界面")
+                Text(
+                    if (legacyUi) "当前是旧版界面（IDEA 配色）。" else "当前是新版界面。",
+                    color = IdeaColors.TextDim,
+                    fontSize = 12.sp,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(
+                    onClick = onToggleUi,
+                    border = BorderStroke(1.dp, IdeaColors.Border),
+                ) {
+                    Text(
+                        if (legacyUi) "切换新版 UI" else "切换旧版 UI",
+                        color = IdeaColors.Text,
+                        fontSize = 13.sp,
+                    )
+                }
+            }
         }
     }
 }

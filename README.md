@@ -5,8 +5,12 @@
 
 ![项目列表](docs/screenshots/01-projects.png)
 
-> 状态：**可用原型**。C / C++ / Python 的编译运行、clangd 与 pylsp 的智能提示、Python 调试（debugpy）都已在本机实测通过；
-> **调试功能尚未完善**（见文末「已知限制」），Java 智能提示（jdtls）尚未打包。
+> 状态：**可用原型**。C / C++ / Python 的编译运行、clangd 与 pylsp 的智能提示、Python 调试（debugpy）、Java 调试（JDWP）都已实测通过；
+> **调试功能尚未全部完善**（见文末「已知限制」），Java 智能提示（jdtls）尚未打包。
+
+> 🎨 **界面**：默认是**新版界面**（更简洁的深色风格，见下方「新版界面」）。想用回原来的 IDEA Darcula 风格：
+> 首页右上角 `⋮` → 设置 → 滑到底部「界面风格」→ 点「切换旧版 UI」；切回旧版后，同一位置会变成「切换新版 UI」，点一下就能换回来。
+> 选择会持久保存，重启 App 后保持不变。
 
 ---
 
@@ -26,7 +30,7 @@
 | Java 编译运行（OpenJDK 21） | ✅（真机） | `javac` + `java`，加了兼容性 JVM 参数 |
 | Python 调试（debugpy，DAP） | ✅ | 断点、条件断点、单步（步入/步过/步出）、调用栈、变量、线程、表达式求值 |
 | C/C++ 调试（LLDB） | ❌ | Android 应用沙箱拒绝 `personality`/ptrace，`lldb-dap` 启动被拒，见「已知限制」 |
-| Java 调试（JDI） | ❌ | 未实现 |
+| Java 调试（JDWP） | 🟡 | JDWP 协议客户端 + 断点/单步/调用栈/变量/求值已实现；真实 JVM 单元测试通过，并在模拟器内用宿主机 JDK 以 attach 方式实测通过；MuMu 的 ARM 版 JDK 会崩（转译问题），真机待验证 |
 | Java 智能提示（jdtls） | ❌ | 未打包（体积与依赖原因） |
 
 <details>
@@ -40,6 +44,21 @@
 | --- | --- | --- |
 | ![](docs/screenshots/10-debug-paused.png) | ![](docs/screenshots/15-debug-threads.png) | ![](docs/screenshots/17-condition-dialog.png) |
 </details>
+
+### 新版界面（2026-12-24）
+
+默认启用。按设计稿实现 6 个界面：项目首页、新建项目底部弹层、代码编辑器、输出半屏面板、工具链、设置。
+新版里只保留**软件真的有的功能**：例如首页没有搜索框；编辑器顶栏只放返回/文件与保存状态，运行、停止、调试、输出都在底部操作栏；
+「Java 智能提示不可用」「Python 智能提示不可用」缺失工具链的提示条会真实读取工具链状态；工具链页会根据已安装组件显示「已就绪 / 未安装」。
+旧版的查找替换、项目树、文件操作等仍在，可随时切回旧版 UI 使用（首页右上角 `⋮` → 设置 → 页面底部「切换旧版 UI」）。
+
+| 首页 | 新建项目 | 代码编辑器 |
+| --- | --- | --- |
+| ![](docs/screenshots/30-v2-home.png) | ![](docs/screenshots/31-v2-new-project.png) | ![](docs/screenshots/32-v2-editor.png) |
+
+| 输出面板 | 设置（底部可切换旧版 UI） | 工具链 |
+| --- | --- | --- |
+| ![](docs/screenshots/33-v2-output.png) | ![](docs/screenshots/34-v2-settings.png) | ![](docs/screenshots/35-v2-toolchain.png) |
 
 ---
 
